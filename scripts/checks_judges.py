@@ -45,13 +45,13 @@ from checks_core import (  # noqa: F401
     CLEANUP_REQUIRED,
     CLEANUP_STATES,
     CATEGORY_SOURCES,
-    CRAM_ARCHIVE_ROOT,
-    CRAM_KEY,
-    CRAM_PROJECT_KEY,
-    CRAM_REASON_KEY,
-    CRAM_REPORT_KEY,
-    CRAM_REQUIRED,
-    CRAM_STATES,
+    KNOWREP_ARCHIVE_ROOT,
+    KNOWREP_KEY,
+    KNOWREP_PROJECT_KEY,
+    KNOWREP_REASON_KEY,
+    KNOWREP_REPORT_KEY,
+    KNOWREP_REQUIRED,
+    KNOWREP_STATES,
     DECISION_KEYS,
     ENTRY_DIMS,
     ENTRY_KEY,
@@ -89,6 +89,12 @@ from checks_core import (  # noqa: F401
     LEARNING_KINDS,
     LEARNING_REQUIRED,
     LEARNING_SAMPLE_BAND,
+    LOOP_AUTO_DEFAULTS,
+    LOOP_AUTO_KEY,
+    LOOP_EXEMPT_KEY,
+    LOOP_EXEMPT_PLACEHOLDER,
+    LOOP_KEY,
+    LOOP_MAX_ROUNDS_DEFAULT,
     MAX_REVISIONS,
     METHOD_GAP_CLASSES,
     METHOD_KEY,
@@ -130,6 +136,8 @@ from checks_core import (  # noqa: F401
     VALID_CATEGORY,
     VALID_FUSE,
     VALID_MODEL_TIERS,
+    VALID_REFLECT_TRIGGER,
+    VALID_TERMINATION,
     VALID_TRIGGER,
     _DECL_BEGIN,
     _DECL_END,
@@ -142,15 +150,19 @@ from checks_core import (  # noqa: F401
     _is_file_like,
     _norm_abs,
     _read_trace,
+    _read_trace_records,
     _selftool_ledger,
     _selftool_marker_in,
     _selftool_registered,
     _selftool_scan_candidates,
     _sha256_file,
+    _loop_auto_cfg,
+    _loop_trigger_hits,
     _step_input_paths,
     _step_tokens,
     _task_dir,
     _under,
+    _validate_loop_block,
     _validate_reflect_block,
     fail,
     ok,
@@ -1417,68 +1429,68 @@ def _check_cleanup(meta: dict, plan_path: Path | None = None) -> None:
         ok("meta.清理 合法", f"状态={st}（**留痕，非门禁**；结构合法不代表清得干净）")
 
 
-def _check_cram(meta: dict, plan_path: Path | None = None) -> None:
-    """v4.19.0：meta.恶补 —— 知识点恶补报告登记（阶段 6 第 4 条 / 检查项 27）。
+def _check_knowrep(meta: dict, plan_path: Path | None = None) -> None:
+    """v4.19.0：meta.知识报告 —— 知识报告登记（阶段 6 第 4 条 / 检查项 27）。
 
-    背景：v4.18.1 把「每个 L2 收尾都出恶补报告」写成**提示层纪律**（本机无「强制总是执行」档位），
+    背景：v4.18.1 把「每个 L2 收尾都出知识报告」写成**提示层纪律**（本机无「强制总是执行」档位），
     changelog 已如实登记「不新增 plan 字段、不新增 judge、不新增 checks.py 判据」。实测遵守率
     取决于模型记不记得 —— 10-07 多个 L2 收尾未出、也无任何痕迹。本条把它从「无声」抬到「可见」。
 
     ⚠️ **缺省只 WARN，不判 FAIL**（与 `_check_aesthetic` 同源口径，**刻意不同于** `_check_cleanup`）：
-      · 恶补是**条件性产出** —— 确无值得记的知识点时可合法不产出，属「未涉及」而非「缺口」；
+      · 知识报告是**条件性产出** —— 确无值得记的知识点时可合法不产出，属「未涉及」而非「缺口」；
       · 设「L2 缺省即 FAIL」会让全工作区（含他线）每个 L2 任务**回溯判红**，并迫使空任务
         写橡皮图章（`状态: 无知识点` 变成形式主义）。诚实边界：**漏报（该出没出）首版机器抓不到**，
         机器只让「登记了的」可判。
-      · L1 直接 SKIP（恶补报告属 L2 全流程产出，L1 未做不算缺口）。
+      · L1 直接 SKIP（知识报告属 L2 全流程产出，L1 未做不算缺口）。
 
     一旦登记则**必须结构合法**：
       · 非映射 / 缺必填项 / `状态` 越界 → **FAIL**
       · `状态: 已出` 时：`项目名` 与 `报告` 必填；`报告` 须能解析到真实文件；且路径须落在
-        `恶补/` 目录下（用户 2026-10-07 硬约束：报告只落 `<工作区根>/恶补/<项目名>/<年-月>/`）
+        `知识报告/` 目录下（用户 2026-10-07 硬约束：报告只落 `<工作区根>/知识报告/<项目名>/<年-月>/`）
         —— 任一条不满足即 **FAIL**（"登记了就必须到位"，同 `_check_cleanup` 的清单口径）
 
     ⚠️ **它不是质量门禁**：不判报告内容好不好、对不对（校准无机器 oracle），只判「有没有落盘」
     与「归档位置是否守约」。
     """
-    v = meta.get(CRAM_KEY, None)
+    v = meta.get(KNOWREP_KEY, None)
     if not v:
         if _tier_is_l1(meta):
-            skip("meta.恶补",
-                 "本计划已声明 L1 —— 知识点恶补报告属 L2 全流程产出，L1 未做**不算缺口**"
+            skip("meta.知识报告",
+                 "本计划已声明 L1 —— 知识报告属 L2 全流程产出，L1 未做**不算缺口**"
                  "（是「未涉及」，不是「已通过」）")
         else:
-            warn("meta.恶补",
-                 "未登记 —— 阶段 6 第 4 条（知识点恶补报告，v4.18.1 起挂载）本应产出。"
-                 "**本项首版只 WARN**（不阻断、不回溯打断既有任务）：恶补是**条件性产出**，"
+            warn("meta.知识报告",
+                 "未登记 —— 阶段 6 第 4 条（知识报告，v4.18.1 起挂载）本应产出。"
+                 "**本项首版只 WARN**（不阻断、不回溯打断既有任务）：知识报告是**条件性产出**，"
                  "确无知识点可合法不产出，故未设「L2 缺省即 FAIL」。⚠️ WARN ≠ 通过 —— 它是"
                  "「这次没做、也没说明」，不是「做过且没问题」。若本就无需出，请显式登记 "
                  "`状态: 无知识点`（+ `理由`），让「确实没有」与「忘了做」在留痕上可区分。"
-                 "示例：\n    " + CRAM_KEY + ":\n      状态: 已出\n"
+                 "示例：\n    " + KNOWREP_KEY + ":\n      状态: 已出\n"
                  "      项目名: <本任务所属项目（归档分区）>\n"
-                 "      报告: <工作区根>/" + CRAM_ARCHIVE_ROOT + "/<项目名>/<年-月>/xxx_恶补报告.pdf")
+                 "      报告: <工作区根>/" + KNOWREP_ARCHIVE_ROOT + "/<项目名>/<年-月>/xxx_知识报告.pdf")
         return
     if not isinstance(v, dict):
-        fail("meta.恶补 合法", f"应为映射（含 {'/'.join(CRAM_REQUIRED)}），实际 {type(v).__name__}")
+        fail("meta.知识报告 合法", f"应为映射（含 {'/'.join(KNOWREP_REQUIRED)}），实际 {type(v).__name__}")
         return
     bad: list[str] = []
-    for k in CRAM_REQUIRED:
+    for k in KNOWREP_REQUIRED:
         if not str(v.get(k, "") or "").strip():
             bad.append(f"缺『{k}』或为空")
     st = str(v.get("状态", "") or "").strip()
-    if st and st not in CRAM_STATES:
-        bad.append(f"状态=『{st}』（只允许 {'/'.join(CRAM_STATES)}）")
+    if st and st not in KNOWREP_STATES:
+        bad.append(f"状态=『{st}』（只允许 {'/'.join(KNOWREP_STATES)}）")
     if bad:
-        fail("meta.恶补 合法", "；".join(bad[:3]))
+        fail("meta.知识报告 合法", "；".join(bad[:3]))
         return
     if st == "已出":
-        proj = str(v.get(CRAM_PROJECT_KEY, "") or "").strip()
-        rep = str(v.get(CRAM_REPORT_KEY, "") or "").strip()
+        proj = str(v.get(KNOWREP_PROJECT_KEY, "") or "").strip()
+        rep = str(v.get(KNOWREP_REPORT_KEY, "") or "").strip()
         if not proj:
-            fail("meta.恶补 合法",
-                 f"状态=已出 时必须写『{CRAM_PROJECT_KEY}』（归档按项目名分层，无项目名 = 无归档分区）")
+            fail("meta.知识报告 合法",
+                 f"状态=已出 时必须写『{KNOWREP_PROJECT_KEY}』（归档按项目名分层，无项目名 = 无归档分区）")
             return
         if not rep:
-            fail("meta.恶补 合法", f"状态=已出 时必须写『{CRAM_REPORT_KEY}』（归档产物路径）")
+            fail("meta.知识报告 合法", f"状态=已出 时必须写『{KNOWREP_REPORT_KEY}』（归档产物路径）")
             return
         cands: list[Path] = []
         cp = Path(rep)
@@ -1490,20 +1502,20 @@ def _check_cram(meta: dict, plan_path: Path | None = None) -> None:
         found = next((c for c in cands if c.is_file()), None)
         if found is None:
             where = "；".join(str(c) for c in cands) if cands else rep
-            fail("meta.恶补 合法",
+            fail("meta.知识报告 合法",
                  f"报告『{rep}』解析不到真实文件（登记了就必须到位：{where}）")
             return
-        if CRAM_ARCHIVE_ROOT not in Path(rep).parts:
-            fail("meta.恶补 合法",
-                 f"报告路径『{rep}』不含『{CRAM_ARCHIVE_ROOT}』目录段 —— 归档硬约束：报告**只落** "
-                 f"`<工作区根>/{CRAM_ARCHIVE_ROOT}/<项目名>/<年-月>/` 一处（用户 2026-10-07 指定）")
+        if KNOWREP_ARCHIVE_ROOT not in Path(rep).parts:
+            fail("meta.知识报告 合法",
+                 f"报告路径『{rep}』不含『{KNOWREP_ARCHIVE_ROOT}』目录段 —— 归档硬约束：报告**只落** "
+                 f"`<工作区根>/{KNOWREP_ARCHIVE_ROOT}/<项目名>/<年-月>/` 一处（用户 2026-10-07 指定）")
             return
-        ok("meta.恶补 合法",
+        ok("meta.知识报告 合法",
            f"状态=已出，项目名={proj}，报告已归档（**只校验存在与归档位置，不判内容质量**）")
     else:
-        reason = str(v.get(CRAM_REASON_KEY, "") or "").strip()
+        reason = str(v.get(KNOWREP_REASON_KEY, "") or "").strip()
         tail = f"；理由={reason}" if reason else "（未写 `理由` —— 建议补，便于人审）"
-        ok("meta.恶补 合法",
+        ok("meta.知识报告 合法",
            f"状态={st}（**留痕，非门禁**；'确实没有值得记的' 靠人审{tail}）")
 
 
@@ -2535,7 +2547,7 @@ def _check_thinking_verdict(meta: dict) -> None:
     # ⭐ 接入策略 = **软启动**（沿用 v4.11.0 的 thinking-judge 先例）：**缺省只 WARN**，
     #   以兼容存量 plan（实测两个工作区根合计 56 个任务目录、多为 L2；缺省即 FAIL 会让
     #   全量历史 plan 回归新增大量 FAIL）；**一旦填写则结构/自洽非法即 FAIL**。
-    #   ⚠️ WARN ≠ 通过 —— 它是「这次没填」，不是「填过且没问题」（同 meta.恶补 的口径）。
+    #   ⚠️ WARN ≠ 通过 —— 它是「这次没填」，不是「填过且没问题」（同 meta.知识报告 的口径）。
     pa = v.get("前提审计", None)
     if pa is None:
         pass                                   # 缺省 → 末尾只 WARN（软启动）
@@ -2661,6 +2673,120 @@ def _check_reflection_retry(meta: dict, steps: list) -> None:
         fail("meta.反思重试配置 合法", "；".join(bad[:3]))
     else:
         ok("meta.反思重试配置 合法", "配置结构合法（语义靠抽查，非门禁）")
+
+def _check_loop(meta: dict, steps: list, plan_path: Path) -> None:
+    """v4.50.0：步骤级 loop 节点 —— 可选块；填了就必须结构合法且末轮证据可达。
+    v4.51.0：新增**自动启用**判据 —— 长任务/大工作量下，某步已表现出收敛困难
+    （重试耗尽、连续失败）却仍无 `循环` 块、又未写 `循环豁免` 时，报 WARN 要求补。
+
+    机器只判可判事实：①配置结构合法；②轮数不超上限；③完成态的循环步骤有
+    `action=loop` 且末轮 `outcome=ok`、`cmd` 与配置的 `达标信号` 一致；
+    ④（v4.51.0）trace 硬事实显示该步收敛困难而未启用 loop。
+    "信号是不是真的达标"仍靠原始输出与人审——不把自报布尔当门禁。
+
+    ⚠️ 自动启用首版只 **WARN** 不 FAIL：存量 plan 里零 loop 块是**普遍现状**（实测 0 份启用），
+       直接升 FAIL 会让全工作区历史计划一次性变红。分级理由与 v4.22.0 前提审计同款。
+    """
+    cfg = meta.get("循环配置", None)
+    auto = _loop_auto_cfg(cfg)
+    step_list = [s for s in (steps or []) if isinstance(s, dict)]
+    step_blocks = []
+    exempt: dict = {}
+    for s in step_list:
+        sid = str(s.get("id", "?"))
+        ov = s.get(LOOP_KEY, None)
+        if ov:
+            step_blocks.append((sid, ov, s))
+        ex = s.get(LOOP_EXEMPT_KEY, None)
+        if isinstance(ex, str) and ex.strip():
+            exempt[sid] = ex.strip()
+
+    bad = []
+    if cfg:
+        bad += _validate_loop_block(cfg, "meta.循环配置", require_signal=False)
+    for sid, ov, _ in step_blocks:
+        bad += _validate_loop_block(ov, f"步骤 {sid}.循环", require_signal=True)
+    # 豁免理由不能是空话：占位符**全匹配**才算空话，正文里出现「无」不误判
+    for s in step_list:
+        sid = str(s.get("id", "?"))
+        ex = s.get(LOOP_EXEMPT_KEY, None)
+        if ex is None:
+            continue
+        if not isinstance(ex, str) or not ex.strip():
+            bad.append(f"步骤 {sid}.{LOOP_EXEMPT_KEY} 须为非空字符串（写清为何本步不需要逐轮收敛）")
+        elif LOOP_EXEMPT_PLACEHOLDER.fullmatch(ex):
+            bad.append(f"步骤 {sid}.{LOOP_EXEMPT_KEY}={ex!r} 是占位符，不等于豁免理由")
+    if bad:
+        fail("meta.循环配置 合法", "；".join(bad[:3]))
+        return
+
+    recs = _read_trace_records(_task_dir(plan_path) / "trace.jsonl")
+    for sid, ov, step in step_blocks:
+        max_rounds = ov.get(
+            "最大轮数",
+            cfg.get("最大轮数", LOOP_MAX_ROUNDS_DEFAULT) if cfg else LOOP_MAX_ROUNDS_DEFAULT,
+        )
+        signal = str(ov.get("达标信号", "") or "").strip()
+        rows = [r for r in recs
+                if str(r.get("step", "")) == sid and str(r.get("action", "")) == "loop"]
+        if len(rows) > max_rounds:
+            bad.append(f"步骤 {sid} loop 记录 {len(rows)} 轮，超过最大轮数 {max_rounds}")
+        if str(step.get("状态", "") or "").strip() == "完成":
+            if not rows:
+                bad.append(f"步骤 {sid} 为完成态但无 action=loop 记录")
+            else:
+                last = rows[-1]
+                if str(last.get("outcome", "") or "").strip() != "ok":
+                    bad.append(f"步骤 {sid} 末轮 loop outcome 非 ok（完成态不成立）")
+                if str(last.get("cmd", "") or "").strip() != signal:
+                    bad.append(f"步骤 {sid} 末轮 loop cmd 与配置的达标信号不一致")
+            if any(str(r.get("outcome", "") or "") == "blocked" for r in rows):
+                bad.append(f"步骤 {sid} loop 出现 blocked 记录，不得直接判完成")
+    if bad:
+        fail("meta.循环配置 合法", "；".join(bad[:3]))
+        return
+
+    if cfg or step_blocks:
+        ok("meta.循环配置 合法",
+           f"{len(step_blocks)} 个循环步骤；结构合法且末轮证据一致（语义靠抽查，非门禁）")
+    else:
+        skip("meta.循环配置 合法", "未配置（含步骤级）—— 旧 plan 或短任务；自动启用另判")
+
+    # —— v4.51.0 自动启用判定（只 WARN，不阻断）——
+    n_steps = len(step_list)
+    if not auto.get("开关", True):
+        skip("meta.循环配置 自动启用", "显式关闭（开关: false）")
+        return
+    min_steps = int(auto.get("最小步骤数", LOOP_AUTO_DEFAULTS["最小步骤数"]))
+    if n_steps < min_steps:
+        skip("meta.循环配置 自动启用",
+             f"计划仅 {n_steps} 步 < 门槛 {min_steps} 步 —— 短任务不判（开 loop 是纯浪费）")
+        return
+    done_sids = {str(s.get("id", "?")) for s in step_list
+                 if str(s.get("状态", "") or "").strip() == "完成"}
+    covered = {sid for sid, _, _ in step_blocks}
+    hits_all = []
+    for s in step_list:
+        sid = str(s.get("id", "?"))
+        if sid in covered or sid in exempt or sid in done_sids:
+            continue
+        hits = _loop_trigger_hits(recs, sid, auto, n_steps)
+        if hits:
+            hits_all.append((sid, hits))
+    if not hits_all:
+        settled = len([s for s in step_list
+                       if str(s.get("id", "?")) in (covered | set(exempt) | done_sids)])
+        if settled:
+            skip("meta.循环配置 自动启用",
+                 f"{n_steps} 步计划；{settled} 个步骤已启用 loop / 已豁免 / 已完成 —— 无待判步骤")
+        else:
+            skip("meta.循环配置 自动启用", f"{n_steps} 步计划，trace 未见收敛困难信号 —— 未触发")
+        return
+    detail = "；".join(f"步骤 {sid}：" + "、".join(h) for sid, h in hits_all[:3])
+    warn("meta.循环配置 自动启用",
+         f"{len(hits_all)} 个步骤已表现出多轮收敛特征却未启用 loop —— {detail}。"
+         f"补 `steps[].循环`（写外部可执行的 `达标信号`），或写 `{LOOP_EXEMPT_KEY}` 说明为何本步不需要")
+
 
 def _check_closure(steps: list[dict], plan_path: Path, meta: dict) -> None:
     """E′：完成态 = 状态 + trace + 沉淀登记（验证方式由 PLAN_STEP_REQUIRED 覆盖）。"""

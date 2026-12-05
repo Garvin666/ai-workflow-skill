@@ -403,7 +403,8 @@ def cmd_trace(plan_path: Path, step: str | None, action: str, command: str,
               result: str, elapsed: float | None, replay: bool,
               note: str = "", attempt: int | None = None,
               duration_ms: int | None = None, outcome: str | None = None,
-              retries: int | None = None, tokens: int | None = None) -> int:
+              retries: int | None = None, tokens: int | None = None,
+              round_no: int | None = None) -> int:
     """U3：执行 trace —— `plan.yaml` 记的是**离散状态点**（做到哪/为什么引入/为什么变了），
     不含时序；trace 补上时序，让阶段 6 的复盘四问从"回忆"变"查账"。
 
@@ -441,6 +442,9 @@ def cmd_trace(plan_path: Path, step: str | None, action: str, command: str,
         print("[ERROR] --outcome 须在 %s 内，实际 %r" % ("/".join(VALID_TRACE_OUTCOMES), outcome),
               file=sys.stderr)
         return 2
+    if round_no is not None and round_no < 1:
+        print("[ERROR] --round 须为正整数（实际 %s）" % round_no, file=sys.stderr)
+        return 2
     for name, v in (("duration_ms", duration_ms), ("retries", retries), ("tokens", tokens)):
         if v is not None and v < 0:
             print("[ERROR] --%s 不得为负（实际 %s）" % (name.replace("_", "-"), v), file=sys.stderr)
@@ -455,6 +459,8 @@ def cmd_trace(plan_path: Path, step: str | None, action: str, command: str,
     if elapsed is not None:
         # 兼容旧读者：v4.47.0 前只认 elapsed_s。新写入方优先看 duration_ms。
         rec["elapsed_s"] = elapsed
+    if round_no is not None:
+        rec["round"] = int(round_no)
     if outcome:
         rec["outcome"] = outcome
     if retries is not None:

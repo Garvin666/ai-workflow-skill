@@ -1,0 +1,9 @@
+{"ts": "2026-12-05 12:33", "step": "1", "action": "核验改名影响面", "cmd": "", "result": "65 个正文被改，64 个有同名 PDF 可交叉核对", "outcome": "ok", "note": "收尾补录：校验以改名后目录 + PDF 二进制为证据"}
+{"ts": "2026-12-05 12:33", "step": "2", "action": "统计被改处数", "cmd": "", "result": "PDF 内「恶补」共 204 次，可核对被改位置", "outcome": "ok", "note": "收尾补录：用 pdftotext 抽取核字"}
+{"ts": "2026-12-05 12:33", "step": "3", "action": "抽样语义判定", "cmd": "", "result": "6 条抽样全部读得通，无语义断裂", "outcome": "ok", "note": "收尾补录：人工判定，非自动判据"}
+{"ts": "2026-12-05 12:33", "step": "4", "action": "验证无 PDF 的唯一文件", "cmd": "", "result": "唯一无 PDF 文件 2026-10-08_工作区-ai-workflow应用最新版_知识报告.md 已独立复核", "outcome": "ok", "note": "收尾补录：该文件无二进制对照，只能靠上下文判读"}
+{"ts": "2026-12-05 12:34", "step": "5", "action": "retry", "cmd": "", "result": "第 4 轮仍不收敛", "outcome": "fail", "retries": 3, "note": "判据验证夹具A：本行由真实 CLI 写入，重试语义为构造，用于撞『单步重试耗尽』分支", "attempt": 4}
+{"ts": "2026-12-05 12:34", "step": "6", "action": "跑 checks.py plan", "cmd": "", "result": "第 1 次未出现预期信号", "outcome": "fail", "note": "判据验证夹具B：只写 outcome=fail、不给 retries，用于撞『连续失败』分支"}
+{"ts": "2026-12-05 12:34", "step": "6", "action": "跑 checks.py plan", "cmd": "", "result": "第 2 次仍未出现预期信号", "outcome": "fail", "note": "判据验证夹具B：连续第 2 次失败"}
+{"ts": "2026-12-05 12:40", "step": "7", "action": "mark", "cmd": "", "result": "两处豁免理由写入后，自动启用回落 SKIP「无待判步骤」", "outcome": "ok", "note": "唯一变量：只加 循环豁免，其余证据不动"}
+{"ts": "2026-12-05 12:40", "step": "8", "action": "mark", "cmd": "", "result": "验证结论.md 落盘；自测 20/20；变异对照 3/3 符合预期；三探针 rc=0", "outcome": "ok", "note": "结论见 验证结论.md §二／§三"}

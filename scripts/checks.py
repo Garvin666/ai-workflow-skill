@@ -35,7 +35,7 @@ from checks_judges import (  # noqa: F401
     _check_checkpoint,
     _check_cleanup,
     _check_closure,
-    _check_cram,
+    _check_knowrep,
     _check_entry_verdict,
     _check_fuse,
     _check_gate,
@@ -45,6 +45,7 @@ from checks_judges import (  # noqa: F401
     _check_irreversible,
     _check_learning_sample,
     _check_learning_verdict,
+    _check_loop,
     _check_method_select,
     _check_method_select_sample,
     _check_model_tiers,
@@ -788,11 +789,11 @@ def check_plan(plan_path: Path, base: Path) -> int:
     # v4.10.0：检查项 23 = 任务产物清理登记（可选字段；缺省 WARN、填写须合法；
     #   登记了 `清单` 却解析不到文件即 FAIL）。与检查项 22 同源口径：可选、填了就不能糊弄。
     _check_cleanup(meta, plan_path)
-    # v4.19.0：检查项 27 = 知识点恶补报告登记（可选字段；**缺省 WARN**、填写须合法；
-    #   状态=已出 时 `报告` 须解析到位且落在 `恶补/` 目录下，否则 FAIL）。
-    #   ⚠️ 刻意**不**沿用 `_check_cleanup` 的「L2 缺省即 FAIL」—— 恶补是条件性产出（确无知识点
-    #   可合法不产出），升 FAIL 会让全工作区 L2 任务回溯判红。理由与边界见 `_check_cram` docstring。
-    _check_cram(meta, plan_path)
+    # v4.19.0：检查项 27 = 知识报告登记（可选字段；**缺省 WARN**、填写须合法；
+    #   状态=已出 时 `报告` 须解析到位且落在 `知识报告/` 目录下，否则 FAIL）。
+    #   ⚠️ 刻意**不**沿用 `_check_cleanup` 的「L2 缺省即 FAIL」—— 知识报告是条件性产出（确无知识点
+    #   可合法不产出），升 FAIL 会让全工作区 L2 任务回溯判红。理由与边界见 `_check_knowrep` docstring。
+    _check_knowrep(meta, plan_path)
     # v4.11.0：检查项 24 = 思考判定结构合法（含 D1–D11、D14–D19 跨字段自洽；D12/D13 的靶面在
     #   报表/gold 而不在 plan.yaml，机器落点是 thinking_model.py 的 selftest/gold）；25 = 抽样人审
     #   指路（只 WARN）。⭐ 独立 try 包裹（设计 §9.2 第 4 条）：check_plan 原仅 1 个 try
@@ -818,6 +819,7 @@ def check_plan(plan_path: Path, base: Path) -> int:
     #   缺省 SKIP；填了结构非法即 FAIL；输入/产物与磁盘不一致只 WARN（事实变了，不是格式错）。
     _check_checkpoint(steps, base)
     _check_reflection_retry(meta, steps)
+    _check_loop(meta, steps, plan_path)
     _check_fuse(meta, steps, plan_path)
     # v4.3.0 / 批次 B：E′ 步骤闭环不变量（trace 自证 + 零沉淀须显式登记）。放最后，
     # 因为它依赖前面各项的判定结果（plan 可解析、meta 完整），且它的输出会引用 step id。
@@ -889,6 +891,8 @@ def main() -> None:
     p.add_argument("--elapsed", type=float, help="耗时（秒）")
     p.add_argument("--note", default="", help="执行备注（v4.1.0：反思重试时填根因·调整摘要）")
     p.add_argument("--attempt", type=int, help="重试轮次（v4.1.0：action=retry 时填第几轮）")
+    p.add_argument("--round", type=int, dest="round_no",
+                   help="loop 轮次（v4.50.0：action=loop 时填第几轮，≥1）")
     # v4.47.0 / P2：四个可选计量字段（供月度协同健康度聚合）
     p.add_argument("--duration-ms", type=int, dest="duration_ms",
                    help="本步耗时（毫秒）；给了 --elapsed 也会自动折算，二者不必同时给")
@@ -942,7 +946,8 @@ def main() -> None:
     elif args.cmd == "trace":
         code = cmd_trace(Path(args.plan), args.step, args.action, args.command,
                          args.result, args.elapsed, args.replay, args.note, args.attempt,
-                         args.duration_ms, args.outcome, args.retries, args.tokens)
+                         args.duration_ms, args.outcome, args.retries, args.tokens,
+                         args.round_no)
         name = "执行 trace"
     elif args.cmd == "checkpoint":
         code = cmd_checkpoint(Path(args.plan), args.step_id, args.note,

@@ -5,7 +5,7 @@ $ErrorActionPreference = "Stop"
 $managedPython = "$env:USERPROFILE\.workbuddy\binaries\python\versions\3.13.12\python.exe"
 $venvDir       = "$env:USERPROFILE\.workbuddy\binaries\python\envs\ai-workflow"
 $venvPython    = Join-Path $venvDir "Scripts\python.exe"
-$deps          = @("requests", "openpyxl", "python-docx", "pypdf", "pyyaml", "duckdb", "ast-grep-cli", "playwright")
+$deps          = @("requests", "openpyxl", "python-docx", "pypdf", "pyyaml", "duckdb", "ast-grep-cli", "playwright", "send2trash")
 
 # Marker definitions (N8): shared by the "skip pip when deps are present" pre-check below
 # and the final import check, so they are defined only once. ASCII ONLY - Windows PowerShell 5.1
@@ -16,7 +16,7 @@ $sitePkgs = Join-Path $venvDir "Lib\site-packages"
 # playwright = PNG export channel of scripts/diagram_export.py. The pip package alone is NOT
 # enough: the browser binary lives in %LOCALAPPDATA%\ms-playwright and is checked separately
 # (step 4b, WARN-only) because a missing browser must not fail env setup.
-$pkgDir = @{ "requests" = "requests"; "openpyxl" = "openpyxl"; "python-docx" = "docx"; "pypdf" = "pypdf"; "pyyaml" = "yaml"; "duckdb" = "duckdb"; "playwright" = "playwright" }
+$pkgDir = @{ "requests" = "requests"; "openpyxl" = "openpyxl"; "python-docx" = "docx"; "pypdf" = "pypdf"; "pyyaml" = "yaml"; "duckdb" = "duckdb"; "playwright" = "playwright"; "send2trash" = "send2trash" }
 # ast-grep-cli ships Scripts\ast-grep.exe only; a dist-info can survive a partial uninstall,
 # so the executable is the stronger marker.
 $cliDir = @{ "ast-grep-cli" = "Scripts\ast-grep.exe" }

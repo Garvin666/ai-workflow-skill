@@ -35,7 +35,7 @@ from checks_core import (  # noqa: F401
     HUMANIZE_TOOL,
     HUMANIZE_VERDICTS,
     CLEANUP_STATES,
-    CRAM_STATES,
+    KNOWREP_STATES,
     LEARNING_KINDS,
     THINKING_VERDICTS,
     THINKING_VETO_AXES,
@@ -675,22 +675,22 @@ def _p_cleanup_states(text: str) -> set:
     return vals
 
 
-def _p_cram_states(text: str) -> set:
-    """恶补状态（v4.19.0）—— **一个物理量、两种载体**：
+def _p_knowrep_states(text: str) -> set:
+    """知识报告状态（v4.19.0）—— **一个物理量、两种载体**：
 
-      · **模板注释行**（`assets/plan-template.yaml`）：`· 恶补状态取值：已出 / 无知识点 / 未完成 / 已拒绝`
+      · **模板注释行**（`assets/plan-template.yaml`）：`· 知识报告状态取值：已出 / 无知识点 / 未完成 / 已拒绝`
         —— 这是**可执行副本**（执行者照着它填）；
-      · **受守卫镜像**（`references/data-model.md` §2.2）：`| 恶补状态 | 含义 |` 表。
+      · **受守卫镜像**（`references/data-model.md` §2.2）：`| 知识报告状态 | 含义 |` 表。
 
     ⚠️ 刻意**不复用** `_p_cleanup_states`：后者锚 `状态(必填)：…`，而 `re.search` **取首个匹配** ——
       若两处都用同一锚点，先出现的那个会被另一个解析器吃掉（撞锚 → 假 FAIL）。故本项用
-      **唯一锚点 `恶补状态取值`**（不与「状态(必填)」/「status 取值」/「清理状态」重叠）。
+      **唯一锚点 `知识报告状态取值`**（不与「状态(必填)」/「status 取值」/「清理状态」重叠）。
     """
     vals: set = set()
-    m = re.search(r"恶补状态取值\s*[:：]\s*(.+)$", text, re.M)
+    m = re.search(r"知识报告状态取值\s*[:：]\s*(.+)$", text, re.M)
     if m:
         vals |= {x.strip() for x in re.split(r"[/／]", m.group(1)) if x.strip()}
-    m2 = re.search(r"^\|\s*恶补状态\s*\|\s*含义\s*\|\s*$", text, re.M)
+    m2 = re.search(r"^\|\s*知识报告状态\s*\|\s*含义\s*\|\s*$", text, re.M)
     if m2:
         block: list[str] = []
         for ln in text[m2.end():].splitlines():
@@ -711,7 +711,7 @@ def _p_trace_outcomes(text: str) -> set:
         —— 这是**可执行副本**（执行者照着它填 `--outcome`）；
       · **受守卫镜像**（`references/data-model.md` §2.2）：`| 执行结果 | 含义 |` 表。
 
-    ⚠️ 锚点唯一性：本项**不复用** `status 取值`（步骤状态）与 `清理状态`/`恶补状态` 的锚点 ——
+    ⚠️ 锚点唯一性：本项**不复用** `status 取值`（步骤状态）与 `清理状态`/`知识报告状态` 的锚点 ——
       `re.search` 取首个匹配，同锚点会互相吃掉（撞锚 → 假 FAIL）。故手册侧锚唯一串
       `执行结果取值`，镜像侧锚表头 `| 执行结果 | 含义 |`（本文件已有七张 `| X | 含义 |` 表）。
     """
@@ -768,13 +768,13 @@ PARITY_ITEMS = (    # v4.4.0+（P0-1，2026-09-21）：每项源规格**追加 `
     #      镜像侧锚表头 `| 清理状态 | 含义 |`（避开 `| 类型 |` 与 `| 学习类型 |` 两处已占用锚点）。
     ("清理状态", ("assets/plan-template.yaml", "references/data-model.md"),
      _p_cleanup_states, CLEANUP_STATES),
-    # v4.19.0 新增「恶补状态」：**两源**（模板注释行 + 受守卫镜像）—— 与「清理状态」同型,
-    #   但**锚点刻意分家**：模板侧锚 `恶补状态取值：…`（不复用 `状态(必填)` —— `re.search`
-    #   取首个匹配,同锚点会互相吃掉 → 假 FAIL）；镜像侧锚表头 `| 恶补状态 | 含义 |`。
-    #   ⚠️ 它是「知识点恶补报告」登记的四态，与「清理状态」「步骤状态」是**不同物理量**,
+    # v4.19.0 新增「知识报告状态」：**两源**（模板注释行 + 受守卫镜像）—— 与「清理状态」同型,
+    #   但**锚点刻意分家**：模板侧锚 `知识报告状态取值：…`（不复用 `状态(必填)` —— `re.search`
+    #   取首个匹配,同锚点会互相吃掉 → 假 FAIL）；镜像侧锚表头 `| 知识报告状态 | 含义 |`。
+    #   ⚠️ 它是「知识报告」登记的四态，与「清理状态」「步骤状态」是**不同物理量**,
     #      不得合并、不得互推。
-    ("恶补状态", ("assets/plan-template.yaml", "references/data-model.md"),
-     _p_cram_states, CRAM_STATES),
+    ("知识报告状态", ("assets/plan-template.yaml", "references/data-model.md"),
+     _p_knowrep_states, KNOWREP_STATES),
     # v4.11.0 新增「思考裁决」（thinking-judge）：**三源**（手册 + 受守卫镜像 + 模板 json）——
     #   与「学习类型」同型。⚠️ 手册侧锚点取**整条表头** `| 裁决 | 含义 | 后续动作 |`（该文件 §1.2
     #   维度表首格同为加粗中文词，只锚前两格会撞锚 → 假 FAIL）。

@@ -43,6 +43,42 @@ VALID_TRIGGER = ("R1", "R2", "R3", "R4", "R5", "R6")
 VALID_MODEL_TIERS = ("strong", "mid", "cheap", "default")
 VALID_REFLECT_TRIGGER = ("T1", "T2", "T3")
 VALID_TERMINATION = ("升级返修复查", "触发熔断", "升级用户决策", "重规划R")
+LOOP_KEY = "循环"
+LOOP_META_KEY = "循环配置"
+LOOP_MAX_ROUNDS_DEFAULT = 3
+LOOP_MAX_ROUNDS_CAP = 10
+LOOP_TAUTOLOGIES = frozenset({"true", ":", "exit 0", "echo ok", ": ok", "t1", "t2", "t3"})
+# v4.51.0：长任务/大工作量的**自动启用**判定。
+#   ⚠️ 口径先摆正：loop 解决的是「一次跑不对、需多轮收敛」，**不是「耗时长」**。
+#     耗时长该走 `检查点`（v4.47.0 断点续跑）；把「时长」当 loop 唯一触发条件会造出
+#     「跑得慢就多跑几轮」的空转。故核心判据是**收敛困难**（重试耗尽、连续失败），
+#     时长只作**可选辅助**（默认阈值 0 = 关闭，因为本机无真实 duration 分布可标定；
+#     凭空设默认值会得到「恒不触发」或「恒误触发」的判据，两者都比没有更坏）。
+LOOP_AUTO_KEY = "自动启用"
+LOOP_EXEMPT_KEY = "循环豁免"
+LOOP_AUTO_DEFAULTS = {
+    "开关": True,
+    # 计划规模门槛：少于该步数视为短任务，整段不判（短任务开 loop 是纯浪费）
+    "最小步骤数": 6,
+    # 与 `meta.反思重试配置.最大重试次数=3` 同源推导：用掉 2 次仍不 ok ⇒ 不是单次偏差
+    "单步重试阈值": 2,
+    # 一次失败可能是抖动，连续两次说明有系统性偏差
+    "连续失败轮数": 2,
+    # 0 = 不按时长判（默认关闭，理由见上）
+    "单步时长阈值_ms": 0,
+}
+LOOP_AUTO_RANGES = {
+    "最小步骤数": (1, 100),
+    "单步重试阈值": (1, 20),
+    "连续失败轮数": (1, 10),
+    "单步时长阈值_ms": (0, 86_400_000),
+}
+# 恒真信号的正则补充：字面枚举挡不住 `pytest -q || true` / `make; exit 0` 这类伪装。
+#   ⚠️ 只认「结尾」且前面是 `||` 或 `;` —— `make test && echo ok` 是成功后打印，不是恒真。
+LOOP_TAUTOLOGY_RE = re.compile(r"(?:\|\||;)\s*(?:true|:|exit\s+0)\s*$", re.IGNORECASE)
+# 豁免理由的占位符：全匹配才算空话（理由正文里出现「无」不该被判空）
+LOOP_EXEMPT_PLACEHOLDER = re.compile(
+    r"\s*(?:无|暂无|没有|N/?A|n/?a|TODO|todo|XXX|xxx|待定|TBD|<[^>]*>|\{[^}]*\})\s*")
 VALID_CATEGORY = ("chat", "code", "content")
 # Git 提交类型（v4.6.0）：源规格 = `references/git-conventions.md` §3.2 + `references/data-model.md` §2.2
 #   + `scripts/git_check.py` 的 `COMMIT_TYPES`（工具侧 —— 它要独立分发到 ai-workflow-tools，
@@ -222,21 +258,21 @@ CLEANUP_STATES = ("已清理", "无待清理项", "未完成", "已拒绝")
 CLEANUP_MANIFEST_KEY = "清单"
 CLEANUP_COUNT_KEYS = ("文件数", "字节数")
 
-# v4.19.0：知识点恶补报告登记（检查项 27）—— 阶段 6 第 4 条（knowledge-cram-report 技能链路）。
-#   ⚠️ 与「清理」（必然适用）**不同**：恶补是**条件性产出** —— 确无值得记的知识点时可合法不产出，
+# v4.19.0：知识报告登记（检查项 27）—— 阶段 6 第 4 条（knowledge-report 技能链路）。
+#   ⚠️ 与「清理」（必然适用）**不同**：知识报告是**条件性产出** —— 确无值得记的知识点时可合法不产出，
 #     故首版取「**缺省 WARN**（可见但不阻断）＋ 填写须合法」的升格史标准口径（同检查项 22），
 #     **刻意不设「L2 缺省即 FAIL」** —— 那会让全工作区（含他线）每个 L2 任务回溯判红，
 #     并迫使空任务写橡皮图章。待真实数据检验后可升格为 FAIL（同 13/14/16/18/20/23/24/26 的路径）。
-#   ⚠️ 归档硬约束（用户 2026-10-07 指定）：报告**只落** `<工作区根>/恶补/<项目名>/<年-月>/` 一处。
-#   ⚠️ 「恶补状态」与「清理状态」「步骤状态」都是**不同物理量**，字形相近但语义无关，
-#     **不得合并、不得互推**（口径守卫见 checks_parity；镜像锚 `| 恶补状态 | 含义 |`）。
-CRAM_KEY = "恶补"
-CRAM_REQUIRED = ("状态",)
-CRAM_STATES = ("已出", "无知识点", "未完成", "已拒绝")
-CRAM_PROJECT_KEY = "项目名"
-CRAM_REPORT_KEY = "报告"
-CRAM_REASON_KEY = "理由"
-CRAM_ARCHIVE_ROOT = "恶补"
+#   ⚠️ 归档硬约束（用户 2026-10-07 指定）：报告**只落** `<工作区根>/知识报告/<项目名>/<年-月>/` 一处。
+#   ⚠️ 「知识报告状态」与「清理状态」「步骤状态」都是**不同物理量**，字形相近但语义无关，
+#     **不得合并、不得互推**（口径守卫见 checks_parity；镜像锚 `| 知识报告状态 | 含义 |`）。
+KNOWREP_KEY = "知识报告"
+KNOWREP_REQUIRED = ("状态",)
+KNOWREP_STATES = ("已出", "无知识点", "未完成", "已拒绝")
+KNOWREP_PROJECT_KEY = "项目名"
+KNOWREP_REPORT_KEY = "报告"
+KNOWREP_REASON_KEY = "理由"
+KNOWREP_ARCHIVE_ROOT = "知识报告"
 SEDIMENT_TOKENS = ("沉淀", "复盘", "sediment", "metrics")
 # v4.11.0：thinking-judge（思考板块 · 任务审计快判）—— 判「该不该按原样做」；契约见 references/thinking-panel.md
 #   ⚠️ `THINKING_VERDICTS` 是「**裁决四态**」枚举，与 `VALID_CATEGORY`（主类三态）、`HOMEWORK_MODES`
@@ -997,6 +1033,142 @@ def _validate_reflect_block(block: dict, where: str) -> list:
         bad.append(f"{where}：「终止策略」=『{term}』（只允许 {'/'.join(VALID_TERMINATION)}）")
     return bad
 
+def _validate_loop_block(block: dict, where: str, require_signal: bool = False) -> list:
+    """校验一个步骤级 loop 配置块，返回问题字符串列表（空 = 合法）。
+
+    ⚠️ 判据不采信自报布尔（如 `达标: true`）——唯一证据面是外部命令配置 +
+    trace 的 `action=loop` 行。终端策略/触发条件复用反思重试的单一取值源，
+    不在这里复制枚举，避免同一物理量两处口径。
+    """
+    if not isinstance(block, dict):
+        return [f"{where}：应为映射，实际 {type(block).__name__}"]
+    bad = []
+    mv = block.get("最大轮数", LOOP_MAX_ROUNDS_DEFAULT)
+    if isinstance(mv, bool) or not isinstance(mv, int) or not (1 <= mv <= LOOP_MAX_ROUNDS_CAP):
+        bad.append(f"{where}：「最大轮数」={mv!r}（必须为 1..{LOOP_MAX_ROUNDS_CAP} 的整数）")
+    tc = block.get("触发条件", list(VALID_REFLECT_TRIGGER))
+    if not isinstance(tc, list) or not tc:
+        bad.append(f"{where}：「触发条件」必须为非空列表（取值 {'/'.join(VALID_REFLECT_TRIGGER)}）")
+    else:
+        bad_t = [str(x) for x in tc if x not in VALID_REFLECT_TRIGGER]
+        if bad_t:
+            bad.append(f"{where}：「触发条件」含非法值 {bad_t}")
+    term = block.get("终止策略", "升级返修复查")
+    if term not in VALID_TERMINATION:
+        bad.append(f"{where}：「终止策略」=『{term}』（只允许 {'/'.join(VALID_TERMINATION)}）")
+    backoff = block.get("退避", "")
+    if backoff is not None and not isinstance(backoff, str):
+        bad.append(f"{where}：「退避」须为字符串")
+    code = block.get("达标退出码", 0)
+    if isinstance(code, bool) or not isinstance(code, int):
+        bad.append(f"{where}：「达标退出码」={code!r}（须为整数，默认 0）")
+    signal = block.get("达标信号", None)
+    if require_signal:
+        if not isinstance(signal, str) or not signal.strip():
+            bad.append(f"{where}：「达标信号」必填且非空（外部可执行命令）")
+        elif signal.strip().lower() in LOOP_TAUTOLOGIES:
+            bad.append(f"{where}：「达标信号」={signal!r} 是恒真命令，不构成验证信号")
+        elif LOOP_TAUTOLOGY_RE.search(signal.strip()):
+            bad.append(f"{where}：「达标信号」={signal!r} 以 `||` / `;` 接恒真命令结尾"
+                       f"（如 `pytest -q || true`），实际永远达标，不构成验证信号")
+    elif signal is not None and not isinstance(signal, str):
+        bad.append(f"{where}：「达标信号」须为字符串")
+    note = block.get("说明", "")
+    if note is not None and not isinstance(note, str):
+        bad.append(f"{where}：「说明」须为字符串")
+    # v4.51.0：「自动启用」只属于 meta.循环配置（整份计划的策略），步骤级不支持 ——
+    #   两处都能配会让「同一物理量两处口径」，改一处另一处仍在生效，排查时看不见。
+    auto = block.get(LOOP_AUTO_KEY, None)
+    if auto is not None:
+        if require_signal:
+            bad.append(f"{where}：「{LOOP_AUTO_KEY}」只能写在 meta.{LOOP_META_KEY}，步骤级不支持")
+        elif not isinstance(auto, dict):
+            bad.append(f"{where}：「{LOOP_AUTO_KEY}」应为映射，实际 {type(auto).__name__}")
+        else:
+            sw = auto.get("开关", True)
+            if not isinstance(sw, bool):
+                bad.append(f"{where}：「{LOOP_AUTO_KEY}.开关」须为布尔，实际 {sw!r}")
+            for k, (lo, hi) in LOOP_AUTO_RANGES.items():
+                if k not in auto:
+                    continue
+                v = auto[k]
+                if isinstance(v, bool) or not isinstance(v, int) or not (lo <= v <= hi):
+                    bad.append(f"{where}：「{LOOP_AUTO_KEY}.{k}」={v!r}（须为 {lo}..{hi} 的整数）")
+    return bad
+
+def _loop_auto_cfg(cfg) -> dict:
+    """归一化 `meta.循环配置.自动启用` → 完整阈值字典。
+
+    缺省取 `LOOP_AUTO_DEFAULTS`；显式 `开关: false` 原样保留（判据据此整段停判）。
+    """
+    out = dict(LOOP_AUTO_DEFAULTS)
+    if isinstance(cfg, dict):
+        auto = cfg.get(LOOP_AUTO_KEY)
+        if isinstance(auto, dict):
+            for k in LOOP_AUTO_DEFAULTS:
+                if k in auto:
+                    out[k] = auto[k]
+    return out
+
+
+def _loop_trigger_hits(recs: list, sid: str, auto: dict, n_steps: int) -> list:
+    """判一个**尚无 `循环` 块**的步骤是否该自动启用 loop，返回命中理由列表。
+
+    只读 `trace.jsonl` 的**硬事实**，不采信任何自报字段：
+      · A 收敛困难（主判据）：该步 `action=retry` 行的 `retries`（或 `attempt-1`）达阈值；
+      · B 系统性偏差（主判据）：该步 `outcome=fail` **连续**出现达阈值；
+      · C 长步骤（辅助，默认关闭）：`duration_ms` 累加达阈值 —— 阈值 0 时不参与。
+
+    ⚠️ 计划规模门槛（`最小步骤数`）不满足时**整段不判**：短任务开 loop 是纯浪费，
+       这条门槛同时挡住「小任务误报」这一最常见的假信号来源。
+    """
+    if not auto.get("开关", True):
+        return []
+    if n_steps < int(auto.get("最小步骤数", 6)):
+        return []
+    rows = [r for r in recs if str(r.get("step", "")) == sid]
+    reasons: list[str] = []
+
+    retry_max = 0
+    for r in rows:
+        if str(r.get("action", "")) != "retry":
+            continue
+        rv = r.get("retries")
+        if isinstance(rv, int) and not isinstance(rv, bool):
+            retry_max = max(retry_max, rv)
+        else:
+            av = r.get("attempt")
+            if isinstance(av, int) and not isinstance(av, bool):
+                retry_max = max(retry_max, av - 1)
+    thr = int(auto.get("单步重试阈值", 2))
+    if retry_max >= thr:
+        reasons.append(f"该步重试已达 {retry_max} 次（阈值 {thr}）")
+
+    run = best = 0
+    for r in rows:
+        oc = str(r.get("outcome", "") or "")
+        if oc == "fail":
+            run += 1
+            best = max(best, run)
+        elif oc in VALID_TRACE_OUTCOMES:
+            run = 0
+    cthr = int(auto.get("连续失败轮数", 2))
+    if best >= cthr:
+        reasons.append(f"该步连续失败 {best} 次（阈值 {cthr}）")
+
+    ms_thr = int(auto.get("单步时长阈值_ms", 0) or 0)
+    if ms_thr > 0:
+        total = 0
+        for r in rows:
+            dv = r.get("duration_ms")
+            if isinstance(dv, int) and not isinstance(dv, bool):
+                total += dv
+        if total >= ms_thr:
+            reasons.append(f"该步累计耗时 {total}ms（阈值 {ms_thr}ms）")
+
+    return reasons
+
+
 def _jsonl_append(path: Path, rec: dict) -> None:
     """追加一行 jsonl，目录不存在则建。**追加不覆盖**（与 mark/decide/revise 同风格）。"""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -1027,6 +1199,25 @@ def _read_trace(path: Path) -> tuple[set[str], list[str]]:
                 ids.add(str(rec.get("step")))
             actions.append(str(rec.get("action", "") or ""))
     return ids, actions
+
+def _read_trace_records(path: Path) -> list[dict]:
+    """读 trace.jsonl → 记录字典列表（坏行跳过；与 `_read_trace` 同一跳过纪律）。"""
+    recs: list[dict] = []
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except OSError:
+        return recs
+    for ln in text.splitlines():
+        ln = ln.strip()
+        if not ln:
+            continue
+        try:
+            rec = json.loads(ln)
+        except ValueError:
+            continue
+        if isinstance(rec, dict):
+            recs.append(rec)
+    return recs
 
 def _attr_chain(node: ast.AST) -> str:
     """把 `a.b.c` 的属性链还原成字符串；非纯 Name/Attribute 链返回空串。"""

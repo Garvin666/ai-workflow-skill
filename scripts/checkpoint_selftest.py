@@ -18,6 +18,7 @@
 """
 from __future__ import annotations
 
+import argparse
 import contextlib
 import io
 import os as _os
@@ -76,6 +77,8 @@ def _status(entries: list[tuple[str, str, str]], item_kw: str) -> str:
 
 
 def main() -> int:
+    ap = argparse.ArgumentParser(description="输入指纹/检查点判据的可复跑用例：正控与阴性对照")
+    ap.parse_args()
     try:
         import yaml  # noqa: F401
     except ImportError:
