@@ -184,6 +184,7 @@ ai-workflow/
 - **本地归档不入库**：`tasks/_archive/` 与 `_archive/backups/` 在 `.gitignore` 中，克隆者侧不会拿到历史归档；依赖旧快照对照的脚本（如 `perf_baseline.py`）对此有优雅降级。
 - **推送三原则**：默认 dry-run、`--apply` 才写远端；删除远端文件必须显式 `--allow-delete`；推送后用 `verify_push.py` 独立验收，不自证。
 - **推送不是 `git push`**：技能仓推的是**文件内容**（`push_ontology.py` 走 `api.github.com` Git Data API + `base_tree` 增量），不是提交历史，故本地 `dev` 与远端 `main` 的历史分叉不构成障碍，也不需要 force push。
+  ⚠️ **由此产生的必然现象（别当成缺陷）**：同一条改动会在两边各留一个**提交号不同**的 commit —— 本地 `git commit` 用你的 git 身份（作者邮箱 `…@users.noreply.github.com`），远端那条由 API 以 token 账号身份**新建**（邮箱不同、晚数十秒、parent 是远端上一条），message 相同而 `sha` 必然不等。实测：本地 `9b9450a` ↔ 远端 `c99e772`，同一条 `chore(privacy)`，**内容完全相同、sha 不同**。因此 `git log` 条数与 GitHub 网页对不上（如 `dev` 101 条 vs 远端 139 条）**属正常** —— 同一件活儿记了两套账，不是谁落后谁。**判断两边是否同步只看内容**（`verify_push.py` 的逐文件 blob sha 比对），不看提交号；本地历史也**不是**远端历史的超集，别拿它做 `blame` 或「回滚到某个远端版本」。
 - **分支约定**：`main` 只放稳定可运行版；新功能走 `dev`，并行实验各建 `exp-xxx`；commit 注释类型取自 `references/git-conventions.md` 枚举，机器校验见 `scripts/git_check.py`。
 - **门禁口径**：`checks.py skill` 的计数与阈值是**版本相关的状态量**，跨版本不可直接相减；改判据须先量影响面，**不为消 FAIL 改判据、更不为消红改口径**。当前 v4.51.1 基线为 **通过 96/96，FAIL=0，SKIP=0，WARN=0**。计数随判据增减而变（每新增一个脚本通常 +1 项），**横比无意义、纵比须同版本**。
 - **平台限制**：技能面向 Windows / Git Bash 环境；`setup_env.ps1` 依赖 Windows PowerShell 5.1（脚本注释为 ASCII-only，因为 5.1 按 ANSI/cp936 读文件，非 ASCII 注释会吞掉下一行代码）。
