@@ -1179,7 +1179,12 @@ def _task_dir(plan_path: Path) -> Path:
     return plan_path if plan_path.is_dir() else plan_path.parent
 
 def _read_trace(path: Path) -> tuple[set[str], list[str]]:
-    """读 trace.jsonl → (已记录的 step id 集合, action 列表)。坏行跳过，不算致命错误。"""
+    """读 trace.jsonl → (已记录的 step id 集合, action 列表)。坏行跳过，不算致命错误。
+
+    `step` 字段按分隔符**切分后**入集合：`mark --batch` 一次改多步时会把 id 合并写进
+    一格（`"15,16,17"`），不切分则 `"16" in {"15,16,17"}` 恒 False —— 闭环判据会对着
+    **已经记录过**的步骤判红（2026-12-08 实测，v4.51.2 修）。
+    """
     ids: set[str] = set()
     actions: list[str] = []
     try:
@@ -1196,7 +1201,11 @@ def _read_trace(path: Path) -> tuple[set[str], list[str]]:
             continue
         if isinstance(rec, dict):
             if rec.get("step") is not None:
-                ids.add(str(rec.get("step")))
+                # 切分口径刻意**宽于**交付物路径切分（本文件 685/983 行的
+                # `[、,;；]|\s／\s`）：trace 的 `step` 是 id 列表、id 内不含空格，
+                # 故可安全按 `\s` 切；而路径含空格，切 `\s` 会把一条路径切碎。
+                # 两处口径不同是**约束不同**，非笔误 —— 改任一处前先看另一处的输入。
+                ids.update(p for p in re.split(r"[,，、;；／/\s]+", str(rec.get("step"))) if p)
             actions.append(str(rec.get("action", "") or ""))
     return ids, actions
 
