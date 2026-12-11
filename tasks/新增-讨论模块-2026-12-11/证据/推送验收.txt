@@ -1,0 +1,146 @@
+# 注：本机主目录已替换为占位符 <用户主目录>（出站脱敏，其余逐字保留）。
+# 对应本地 rev 3b2e058 / 远端 main 175b018；读数 OK 121 / FAIL 0。
+=== 推送结果 · 独立验收 ===
+验收器：verify_push.py
+零代码共享：不 import push_ontology.py / push_router.py / publish_tools.py
+本地 rev：3b2e058    技能根（= 本地 git 根）：<用户主目录>\.workbuddy\skills\ai-workflow
+
+-- 判据 0：验收前提（工作区干净 + rev 合法）--
+[ OK ] 工作区无未提交改动
+[ OK ] 本地 rev 可解析 —— 3b2e058 → 503 个 blob
+[transport] gh api（子进程）
+
+-- 判据 1：远端本体仓 HEAD --
+[ OK ] 远端 HEAD 已取到 —— 175b018a42（未指定 --expect-remote，不做等值断言）
+[ OK ] 远端 HEAD ≠ 推送前值（确非空跑） —— 推送前 36b086336a
+
+-- 判据 2：本地 rev ⊆ 远端（全量逐文件 blob sha 比对）--
+[ OK ] 本地全部文件存在于远端 —— 本地 503 项 / 远端 503 项 / 缺失 0 项
+[ OK ] 同名文件 blob sha 逐一相等 —— 不一致 0 项
+
+-- 判据 3：远端独有项均为推送前既有（混合仓的工作区档案侧）--
+[ OK ] 无本次新出现的远端独有项 —— 远端独有 0 项，其中本次新出现 0 项
+[ OK ] 远端 blob 数未减少（无意外删除） —— 499 → 503
+
+-- 判据 4 / 6：自研工具（由 meta.自研工具 自动发现）--
+[ OK ] 读到自研工具登记 —— 25 项（来自 18 份 plan.yaml 汇总）
+[ OK ] 标注头存在：scripts/guard_constants.py —— 注释行命中：# [自研工具] guard_constants.py
+[ OK ] 标注头五项齐全：scripts/guard_constants.py —— 标识/名称/用途/适用场景/仓库链接 齐
+[ OK ] 工具仓版本一致：scripts/guard_constants.py —— 远端 7fd1f91deb = 独立重算 7fd1f91deb（14777 字节，CRLF 0 处）
+[ OK ] 跨仓一致性：scripts/guard_constants.py —— 本体仓 7fd1f91deb / 工具仓 7fd1f91deb
+[ OK ] 标注头存在：scripts/publish_tools.py —— 注释行命中：# [自研工具] publish_tools.py
+[ OK ] 标注头五项齐全：scripts/publish_tools.py —— 标识/名称/用途/适用场景/仓库链接 齐
+[ OK ] 工具仓版本一致：scripts/publish_tools.py —— 远端 4d25d0071a = 独立重算 4d25d0071a（25287 字节，CRLF 0 处）
+[ OK ] 跨仓一致性：scripts/publish_tools.py —— 本体仓 4d25d0071a / 工具仓 4d25d0071a
+[ OK ] 标注头存在：SKILL.md —— frontmatter selfbuilt: true
+[ OK ] 标注头五项齐全：SKILL.md —— 标识/名称/用途/适用场景/仓库链接 齐
+[ OK ] 本体登记归属正确（不进工具仓） —— ai-workflow（技能本体） → Garvin666/ai-workflow-skill
+[ OK ] 本体未被误推入工具仓：SKILL.md —— 工具仓内无此路径
+[ OK ] 标注头存在：scripts/push_ontology.py —— 注释行命中：# [自研工具] push_ontology.py
+[ OK ] 标注头五项齐全：scripts/push_ontology.py —— 标识/名称/用途/适用场景/仓库链接 齐
+[ OK ] 工具仓版本一致：scripts/push_ontology.py —— 远端 a4626a67a5 = 独立重算 a4626a67a5（26358 字节，CRLF 0 处）
+[ OK ] 跨仓一致性：scripts/push_ontology.py —— 本体仓 a4626a67a5 / 工具仓 a4626a67a5
+[ OK ] 标注头存在：scripts/push_router.py —— 注释行命中：# [自研工具] push_router.py
+[ OK ] 标注头五项齐全：scripts/push_router.py —— 标识/名称/用途/适用场景/仓库链接 齐
+[ OK ] 工具仓版本一致：scripts/push_router.py —— 远端 e6ede98388 = 独立重算 e6ede98388（40680 字节，CRLF 0 处）
+[ OK ] 跨仓一致性：scripts/push_router.py —— 本体仓 e6ede98388 / 工具仓 e6ede98388
+[ OK ] 标注头存在：scripts/verify_push.py —— 注释行命中：# [自研工具] verify_push.py
+[ OK ] 标注头五项齐全：scripts/verify_push.py —— 标识/名称/用途/适用场景/仓库链接 齐
+[ OK ] 工具仓版本一致：scripts/verify_push.py —— 远端 81711afbea = 独立重算 81711afbea（36387 字节，CRLF 0 处）
+[ OK ] 跨仓一致性：scripts/verify_push.py —— 本体仓 81711afbea / 工具仓 81711afbea
+[ OK ] 标注头存在：scripts/gen_skill_index.py —— 注释行命中：# [自研工具] gen_skill_index.py
+[ OK ] 标注头五项齐全：scripts/gen_skill_index.py —— 标识/名称/用途/适用场景/仓库链接 齐
+[ OK ] 工具仓版本一致：scripts/gen_skill_index.py —— 远端 0acffe9846 = 独立重算 0acffe9846（32348 字节，CRLF 0 处）
+[ OK ] 跨仓一致性：scripts/gen_skill_index.py —— 本体仓 0acffe9846 / 工具仓 0acffe9846
+[ OK ] 标注头存在：scripts/perf_baseline.py —— 注释行命中：# [自研工具] perf_baseline.py
+[ OK ] 标注头五项齐全：scripts/perf_baseline.py —— 标识/名称/用途/适用场景/仓库链接 齐
+[ OK ] 工具仓版本一致：scripts/perf_baseline.py —— 远端 3d32f43434 = 独立重算 3d32f43434（21359 字节，CRLF 0 处）
+[ OK ] 跨仓一致性：scripts/perf_baseline.py —— 本体仓 3d32f43434 / 工具仓 3d32f43434
+[ OK ] 标注头存在：scripts/outbound_scan.py —— 注释行命中：# [自研工具] outbound_scan.py
+[ OK ] 标注头五项齐全：scripts/outbound_scan.py —— 标识/名称/用途/适用场景/仓库链接 齐
+[ OK ] 工具仓版本一致：scripts/outbound_scan.py —— 远端 a355dedec3 = 独立重算 a355dedec3（12772 字节，CRLF 0 处）
+[ OK ] 跨仓一致性：scripts/outbound_scan.py —— 本体仓 a355dedec3 / 工具仓 a355dedec3
+[ OK ] 标注头存在：scripts/gate.py —— 注释行命中：# [自研工具] gate.py
+[ OK ] 标注头五项齐全：scripts/gate.py —— 标识/名称/用途/适用场景/仓库链接 齐
+[ OK ] 工具仓版本一致：scripts/gate.py —— 远端 5e770b0b29 = 独立重算 5e770b0b29（18269 字节，CRLF 0 处）
+[ OK ] 跨仓一致性：scripts/gate.py —— 本体仓 5e770b0b29 / 工具仓 5e770b0b29
+[ OK ] 标注头存在：scripts/guard_constants.py —— 注释行命中：# [自研工具] guard_constants.py
+[ OK ] 标注头五项齐全：scripts/guard_constants.py —— 标识/名称/用途/适用场景/仓库链接 齐
+[ OK ] 工具仓版本一致：scripts/guard_constants.py —— 远端 7fd1f91deb = 独立重算 7fd1f91deb（14777 字节，CRLF 0 处）
+[ OK ] 跨仓一致性：scripts/guard_constants.py —— 本体仓 7fd1f91deb / 工具仓 7fd1f91deb
+[ OK ] 标注头存在：scripts/laya_client.py —— 注释行命中：# [自研工具] laya_client.py
+[ OK ] 标注头五项齐全：scripts/laya_client.py —— 标识/名称/用途/适用场景/仓库链接 齐
+[ OK ] 工具仓版本一致：scripts/laya_client.py —— 远端 6f7562647e = 独立重算 6f7562647e（34934 字节，CRLF 0 处）
+[ OK ] 跨仓一致性：scripts/laya_client.py —— 本体仓 6f7562647e / 工具仓 6f7562647e
+[ OK ] 标注头存在：scripts/laya_ensure.py —— 注释行命中：# [自研工具] laya_ensure.py
+[ OK ] 标注头五项齐全：scripts/laya_ensure.py —— 标识/名称/用途/适用场景/仓库链接 齐
+[ OK ] 工具仓版本一致：scripts/laya_ensure.py —— 远端 4d8969c652 = 独立重算 4d8969c652（28829 字节，CRLF 0 处）
+[ OK ] 跨仓一致性：scripts/laya_ensure.py —— 本体仓 4d8969c652 / 工具仓 4d8969c652
+[ OK ] 标注头存在：scripts/laya_ensure.py —— 注释行命中：# [自研工具] laya_ensure.py
+[ OK ] 标注头五项齐全：scripts/laya_ensure.py —— 标识/名称/用途/适用场景/仓库链接 齐
+[ OK ] 工具仓版本一致：scripts/laya_ensure.py —— 远端 4d8969c652 = 独立重算 4d8969c652（28829 字节，CRLF 0 处）
+[ OK ] 跨仓一致性：scripts/laya_ensure.py —— 本体仓 4d8969c652 / 工具仓 4d8969c652
+[ OK ] 标注头存在：scripts/laya_record.py —— 注释行命中：# [自研工具] laya_record.py
+[ OK ] 标注头五项齐全：scripts/laya_record.py —— 标识/名称/用途/适用场景/仓库链接 齐
+[ OK ] 工具仓版本一致：scripts/laya_record.py —— 远端 c24e2daeb5 = 独立重算 c24e2daeb5（56600 字节，CRLF 0 处）
+[ OK ] 跨仓一致性：scripts/laya_record.py —— 本体仓 c24e2daeb5 / 工具仓 c24e2daeb5
+[ OK ] 标注头存在：scripts/kb_learn.py —— 注释行命中：# [自研工具] kb_learn.py
+[ OK ] 标注头五项齐全：scripts/kb_learn.py —— 标识/名称/用途/适用场景/仓库链接 齐
+[ OK ] 工具仓版本一致：scripts/kb_learn.py —— 远端 ab4dcade74 = 独立重算 ab4dcade74（96327 字节，CRLF 0 处）
+[ OK ] 跨仓一致性：scripts/kb_learn.py —— 本体仓 ab4dcade74 / 工具仓 ab4dcade74
+[ OK ] 标注头存在：scripts/thinking_model.py —— 注释行命中：# [自研工具] thinking_model.py
+[ OK ] 标注头五项齐全：scripts/thinking_model.py —— 标识/名称/用途/适用场景/仓库链接 齐
+[ OK ] 工具仓版本一致：scripts/thinking_model.py —— 远端 22133b14b8 = 独立重算 22133b14b8（44757 字节，CRLF 0 处）
+[ OK ] 跨仓一致性：scripts/thinking_model.py —— 本体仓 22133b14b8 / 工具仓 22133b14b8
+[ OK ] 标注头存在：scripts/sync_copies.py —— 注释行命中：# [自研工具] sync_copies.py
+[ OK ] 标注头五项齐全：scripts/sync_copies.py —— 标识/名称/用途/适用场景/仓库链接 齐
+[ OK ] 工具仓版本一致：scripts/sync_copies.py —— 远端 03a428a94b = 独立重算 03a428a94b（20406 字节，CRLF 0 处）
+[ OK ] 跨仓一致性：scripts/sync_copies.py —— 本体仓 03a428a94b / 工具仓 03a428a94b
+[ OK ] 标注头存在：scripts/verify_copies.py —— 注释行命中：# [自研工具] verify_copies.py
+[ OK ] 标注头五项齐全：scripts/verify_copies.py —— 标识/名称/用途/适用场景/仓库链接 齐
+[ OK ] 工具仓版本一致：scripts/verify_copies.py —— 远端 9ce8ea75db = 独立重算 9ce8ea75db（14359 字节，CRLF 0 处）
+[ OK ] 跨仓一致性：scripts/verify_copies.py —— 本体仓 9ce8ea75db / 工具仓 9ce8ea75db
+[ OK ] 标注头存在：scripts/git_check.py —— 注释行命中：# [自研工具] git_check.py
+[ OK ] 标注头五项齐全：scripts/git_check.py —— 标识/名称/用途/适用场景/仓库链接 齐
+[ OK ] 工具仓版本一致：scripts/git_check.py —— 远端 c6ad7a35e2 = 独立重算 c6ad7a35e2（20968 字节，CRLF 0 处）
+[ OK ] 跨仓一致性：scripts/git_check.py —— 本体仓 c6ad7a35e2 / 工具仓 c6ad7a35e2
+[ OK ] 标注头存在：scripts/kb_learn.py —— 注释行命中：# [自研工具] kb_learn.py
+[ OK ] 标注头五项齐全：scripts/kb_learn.py —— 标识/名称/用途/适用场景/仓库链接 齐
+[ OK ] 工具仓版本一致：scripts/kb_learn.py —— 远端 ab4dcade74 = 独立重算 ab4dcade74（96327 字节，CRLF 0 处）
+[ OK ] 跨仓一致性：scripts/kb_learn.py —— 本体仓 ab4dcade74 / 工具仓 ab4dcade74
+[ OK ] 标注头存在：scripts/repo_rules_probe.py —— 注释行命中：# [自研工具] repo_rules_probe.py
+[ OK ] 标注头五项齐全：scripts/repo_rules_probe.py —— 标识/名称/用途/适用场景/仓库链接 齐
+[ OK ] 工具仓版本一致：scripts/repo_rules_probe.py —— 远端 c2b2f167af = 独立重算 c2b2f167af（24872 字节，CRLF 0 处）
+[ OK ] 跨仓一致性：scripts/repo_rules_probe.py —— 本体仓 c2b2f167af / 工具仓 c2b2f167af
+[ OK ] 标注头存在：scripts/discussion_guard.py —— 注释行命中：# [自研工具] discussion_guard.py —— 讨论模式写操作校验器
+[ OK ] 标注头五项齐全：scripts/discussion_guard.py —— 标识/名称/用途/适用场景/仓库链接 齐
+[ OK ] 工具仓版本一致：scripts/discussion_guard.py —— 远端 2b49226099 = 独立重算 2b49226099（10309 字节，CRLF 0 处）
+[ OK ] 跨仓一致性：scripts/discussion_guard.py —— 本体仓 2b49226099 / 工具仓 2b49226099
+[ OK ] 标注头存在：scripts/memory_handoff.py —— 注释行命中：# [自研工具] memory_handoff.py
+[ OK ] 标注头五项齐全：scripts/memory_handoff.py —— 标识/名称/用途/适用场景/仓库链接 齐
+[ OK ] 工具仓版本一致：scripts/memory_handoff.py —— 远端 c53bab9a13 = 独立重算 c53bab9a13（51635 字节，CRLF 0 处）
+[ OK ] 跨仓一致性：scripts/memory_handoff.py —— 本体仓 c53bab9a13 / 工具仓 c53bab9a13
+[ OK ] 标注头存在：scripts/homework_model.py —— 注释行命中：# [自研工具] homework_model.py
+[ OK ] 标注头五项齐全：scripts/homework_model.py —— 标识/名称/用途/适用场景/仓库链接 齐
+[ OK ] 工具仓版本一致：scripts/homework_model.py —— 远端 812977ca51 = 独立重算 812977ca51（34373 字节，CRLF 0 处）
+[ OK ] 跨仓一致性：scripts/homework_model.py —— 本体仓 812977ca51 / 工具仓 812977ca51
+
+   汇总：指向工具仓 24 项 / 指向本体仓 1 项
+
+-- 判据 5：发布物自证（远端 SKILL.md 自身 + 它指向的下沉手册）--
+[ OK ] 期望版本已确定 —— 4.51.3（从本地 rev 自动推导）
+[ OK ] 远端 SKILL.md 版本 = 期望 —— 命中 version: 4.51.3
+[ OK ] 远端 SKILL.md 含「selfbuilt: true」
+[ OK ] 远端 SKILL.md 含「references/push-routing.md」
+[ OK ] 远端 SKILL.md 含「_archive/changelog.md」
+[ OK ] 远端 references/push-routing.md 含「两类资源的分流推送路由」
+[ OK ] 远端 references/push-routing.md 含「触发条件」
+[ OK ] 远端 references/push-routing.md 含「判定依据」
+[ OK ] 远端 references/push-routing.md 含「冲突处理策略」
+[ OK ] 远端 references/push-routing.md 含「推送后的独立验收」
+
+-- 判据 7：两仓均为 public --
+[ OK ] Garvin666/ai-workflow-skill public —— visibility=public
+[ OK ] Garvin666/ai-workflow-tools public —— visibility=public
+
+=== 结果：全部通过 FAIL=0（OK 121 / FAIL 0 / SKIP 0 / WARN 0）===
