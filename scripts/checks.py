@@ -222,6 +222,9 @@ MODE_CARDS = {
     "PPT 模式": ("ppt-mode.md",
                  ("Y0", "Y1", "Y2", "Y3", "Y4",
                   "E1", "E2", "E3", "E4", "E5", "E6")),
+    "讨论模式": ("discussion-mode.md",
+                 ("DM0", "DM1", "DM2", "DM3", "DM4",
+                  "DM-N1", "DM-N2", "DM-N3")),
 }
 # 有手册但不独立成卡的两份：方法卡片是科研 R5 的第三通道，文献阅读是科研 R2 子阶段。
 MODE_DOC_EXEMPT = {"method-card-mode.md", "literature-reading-mode.md"}

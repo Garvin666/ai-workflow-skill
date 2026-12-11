@@ -1,0 +1,8 @@
+{"ts": "2026-12-11 18:18", "step": "1", "action": "baseline", "cmd": "", "result": "", "outcome": "ok", "note": "收尾补录：基线 checks.py skill 96/96 FAIL=0；plan 落盘并过校验 23/35 FAIL=0"}
+{"ts": "2026-12-11 18:18", "step": "2", "action": "write", "cmd": "", "result": "", "outcome": "ok", "note": "收尾补录：新建 references/discussion-mode.md（DM0-DM4 / T-a-c / DM-N1-N3 / E1-E3）"}
+{"ts": "2026-12-11 18:18", "step": "3", "action": "write", "cmd": "", "result": "", "outcome": "ok", "note": "收尾补录：新建 scripts/discussion_guard.py，--selftest 9/9 含 3 条期望红"}
+{"ts": "2026-12-11 18:18", "step": "4", "action": "edit", "cmd": "", "result": "", "outcome": "ok", "note": "收尾补录：checks.py MODE_CARDS +1 项（讨论模式 DM0-DM4）"}
+{"ts": "2026-12-11 18:18", "step": "5", "action": "edit", "cmd": "", "result": "", "outcome": "ok", "note": "收尾补录：SKILL.md 六模式改七模式 + 接口卡 + 索引 + 阶段0识别 + 版本 4.51.3"}
+{"ts": "2026-12-11 18:18", "step": "6", "action": "edit", "cmd": "", "result": "", "outcome": "ok", "note": "收尾补录：README/process-model 同步；计数 48 脚本 / 45 手册"}
+{"ts": "2026-12-11 18:18", "step": "7", "action": "write", "cmd": "", "result": "", "outcome": "ok", "note": "收尾补录：changelog + Ledger 追加（Ledger 二进制追加，前缀逐字节断言）"}
+{"ts": "2026-12-11 18:18", "step": "8", "action": "verify", "cmd": "", "result": "", "outcome": "ok", "note": "收尾补录：checks.py skill 97/97 FAIL=0 rc=0；端到端 1 允许/2 拒绝 rc=1"}
