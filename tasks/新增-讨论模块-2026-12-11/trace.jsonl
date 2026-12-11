@@ -6,3 +6,6 @@
 {"ts": "2026-12-11 18:18", "step": "6", "action": "edit", "cmd": "", "result": "", "outcome": "ok", "note": "收尾补录：README/process-model 同步；计数 48 脚本 / 45 手册"}
 {"ts": "2026-12-11 18:18", "step": "7", "action": "write", "cmd": "", "result": "", "outcome": "ok", "note": "收尾补录：changelog + Ledger 追加（Ledger 二进制追加，前缀逐字节断言）"}
 {"ts": "2026-12-11 18:18", "step": "8", "action": "verify", "cmd": "", "result": "", "outcome": "ok", "note": "收尾补录：checks.py skill 97/97 FAIL=0 rc=0；端到端 1 允许/2 拒绝 rc=1"}
+{"ts": "2026-12-11 18:38", "step": "9", "action": "commit", "cmd": "", "result": "", "outcome": "ok", "note": "收尾补录：显式 add 10 项 → 00e28d7；dry-run 拦下标注头/出站 2 项 → 3b2e058；补记台账 → 0dddba4"}
+{"ts": "2026-12-11 18:38", "step": "10", "action": "push", "cmd": "", "result": "", "outcome": "ok", "note": "收尾补录：双通道 --apply（expect-remote 36b0863→175b018）；verify_push OK 121 FAIL=0（首跑 1 FAIL 为自指假信号，输出移出被检面后复绿）"}
+{"ts": "2026-12-11 18:38", "step": "11", "action": "distribute", "cmd": "", "result": "", "outcome": "ok", "note": "收尾补录：sync_copies --apply 两轮：36 新增/92 更新 + 6 更新；6 处副本零差异；2 处联接跳过；远端 README 含 v4.51.3"}
