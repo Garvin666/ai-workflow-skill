@@ -134,7 +134,14 @@ REF_WHITELIST = {"plan.yaml", "Ledger.md", "memory/YYYY-MM-DD.md", "README.md",
                  # 个人知识库 CLI（真实位置 ~/.workbuddy/kb/kb.py，同属用户级工具、不在技能目录内）。
                  # v4.8.0 学习模块起 references/ 多处按裸名引用它 ⇒ 补白名单的语义缺口，
                  # 而不是把文档措辞改歪去绕过检查（与 USER.md/MEMORY.md 同一处置，见 CHANGELOG v3.1.1 与 v4.6.0）
-                 "kb.py"}
+                 "kb.py",
+                 # v4.54.0：母本仓历史档案路径（tasks/ 与 _archive/ 刻意排除在分发清单之外，
+                 #   架构评估 §4；干净安装目录跑 `checks.py skill` 时这 4 条引用必然解析不到）。
+                 #   精确登记而非加 `tasks/` 前缀 —— 前缀会把整个 tasks/ 下的断链一起放行。
+                 "_archive/changelog.md",
+                 "tasks/技能增强-ai-workflow-v4.6.0-2026-09-22/确认表.md",
+                 "tasks/技能增强-ai-workflow-v3.0-2026-09-15/tmp/push_incremental.py",
+                 "tasks/修复-gitignore同路径撞车-2026-09-17/口径更新待办.md"}
 REF_EXTERNAL_PREFIXES = (".workbuddy/", ".scratch/", "历史数据集/", "backend/", "frontend/",
                          "indicators/", "daily_scheduler/", "tests/")
 REF_PLACEHOLDER = re.compile(r"N{2,}|Y{2,}|M{2,}|D{2,}|<|>|\{|\}|xxx|XXX")
