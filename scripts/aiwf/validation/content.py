@@ -17,7 +17,7 @@ from pathlib import Path
 
 from aiwf.adapters.tools import aesthetic_invoke, humanize_invoke
 from aiwf.contracts.diagnostics import Diagnostic, DiagnosticCollector
-from checks_core import (
+from aiwf.contracts.specs import (
     AESTHETIC_DESIGN_EXT,
     AESTHETIC_EXEMPT_PLACEHOLDER,
     AESTHETIC_GEOM_EXT,
@@ -38,9 +38,11 @@ from checks_core import (
     HUMANIZE_TEXT_EXT,
     HUMANIZE_TOOL,
     HUMANIZE_VERDICTS,
-    _candidate_paths,
-    _is_file_like,
-    _step_tokens,
+)
+from aiwf.domain.artifacts import (
+    candidate_paths as _candidate_paths,
+    is_file_like as _is_file_like,
+    step_tokens as _step_tokens,
 )
 
 #: 相对技能安装包的固定位置（原 checks_judges 里用 `Path(__file__).resolve().parent` 推导；

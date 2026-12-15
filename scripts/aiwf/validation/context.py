@@ -75,3 +75,25 @@ def scoped(ctx: RunContext, *, enter: Callable[[RunContext], None],
         yield ctx
     finally:
         exit(ctx)
+
+@dataclass
+class RunState:
+    """跨判据共享的可变运行状态（v5.0.0：收拢原 checks_core/checks_judges 的模块级全局）。
+
+    字段：
+      · results —— `checks_core` 诊断累积列表（`from checks_core import results` 仍是同一对象）
+      · absent —— 整段缺省与豁免登记的待汇总字典（原 `checks_judges.ABSENT`）
+      · exempt_ctx —— 本次校验的任务名与 steps（原 `_EXEMPT_CTX`）
+      · cleanup_phase —— 校验阶段 `final`/`pre-clean`（原 `_CLEANUP_PHASE`）
+      · legacy_cache —— 存量豁免台账读取缓存（原 `_LEGACY_CACHE`）
+    """
+
+    results: list = field(default_factory=list)
+    absent: dict = field(default_factory=dict)
+    exempt_ctx: dict = field(default_factory=dict)
+    cleanup_phase: str = "final"
+    legacy_cache: dict = field(default_factory=dict)
+
+
+#: 进程级单例（与既有模块级全局的跨判据共享语义一致；只在 `scoped` 进入/退出处复位）。
+state = RunState()

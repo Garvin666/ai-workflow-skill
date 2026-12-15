@@ -11,7 +11,10 @@ import re
 from pathlib import Path
 
 from aiwf.contracts.diagnostics import Diagnostic, DiagnosticCollector
-from checks_core import _sha256_file, _step_input_paths
+from aiwf.domain.plan_helpers import (
+    _sha256_file,
+    _step_input_paths,
+)
 
 #: 检查点字段/格式常量（由本模块持有，`checks_judges` 仅做兼容别名导出）。
 CHECKPOINT_KEYS = ("时间", "产物", "可续跑")

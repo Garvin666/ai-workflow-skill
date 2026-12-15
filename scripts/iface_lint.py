@@ -100,14 +100,8 @@ def _const_str(node):
     return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
 
 
-def scan_script(path: Path) -> dict:
-    """静态反射单个脚本的接口面。解析失败时返回 error 字段，不抛异常。"""
-    try:
-        src = path.read_text(encoding="utf-8", errors="replace")
-        tree = ast.parse(src)
-    except (OSError, SyntaxError) as exc:
-        return {"script": path.name, "error": str(exc), "executable": False}
-
+def _scan_parser_ast(tree) -> dict:
+    """从一棵 AST 收集 argparse 接口面：description / 子命令 / 参数 / 缺 help 的参数。"""
     descs, subcmds, args, nohelp = [], [], [], []
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
@@ -135,6 +129,45 @@ def scan_script(path: Path) -> dict:
                 sub = _const_str(node.args[0])
                 if sub:
                     subcmds.append(sub)
+    return {"descs": descs, "subcmds": subcmds, "args": args, "nohelp": nohelp}
+
+
+def _thin_entry_parser(tree, scripts_dir: Path):
+    """薄入口反射（v5.0.0）：脚本 `from <mod> import build_parser` 且自身无 ArgumentParser
+    时，沿该 import 找到模块文件（`scripts/<mod 的路径>.py`）并返回其 AST。
+
+    诚实边界：只覆盖「入口本身不造 parser、由明确命名的 `build_parser` 提供」这一形态
+    （当前 `checks.py → aiwf.application.lifecycle.build_parser`）；找不到文件返回 None，
+    此时仍按「缺 description」FAIL，不静默放行。只跟一层（防环）。
+    """
+    for node in tree.body:
+        if not isinstance(node, ast.ImportFrom) or not node.module:
+            continue
+        if not any(a.name == "build_parser" for a in node.names):
+            continue
+        cand = scripts_dir.joinpath(*node.module.split(".")).with_suffix(".py")
+        if cand.is_file():
+            try:
+                return ast.parse(cand.read_text(encoding="utf-8", errors="replace"))
+            except (OSError, SyntaxError):
+                return None
+    return None
+
+
+def scan_script(path: Path) -> dict:
+    """静态反射单个脚本的接口面。解析失败时返回 error 字段，不抛异常。"""
+    try:
+        src = path.read_text(encoding="utf-8", errors="replace")
+        tree = ast.parse(src)
+    except (OSError, SyntaxError) as exc:
+        return {"script": path.name, "error": str(exc), "executable": False}
+
+    got = _scan_parser_ast(tree)
+    if not got["descs"]:
+        dep = _thin_entry_parser(tree, path.parent)
+        if dep is not None:
+            got = _scan_parser_ast(dep)
+    descs, subcmds, args, nohelp = got["descs"], got["subcmds"], got["args"], got["nohelp"]
 
     exits = set()
     for scope in _main_scopes(tree):
@@ -311,6 +344,16 @@ def main():
     _backoff()
     return 0
 ''',
+        # 薄入口反射（v5.0.0）：入口不造 parser，由 imported build_parser 提供
+        "thin.py": '''import sys
+from aiwf.application.lifecycle import build_parser
+def main():
+    ap = build_parser()
+    ap.parse_args()
+    return 0
+if __name__ == "__main__":
+    sys.exit(main())
+''',
     }
     expects = {
         "good.py": {"C1": "OK", "C2": "OK", "C3": "OK"},
@@ -319,6 +362,7 @@ def main():
         "badparam.py": {"C3": "FAIL"},
         "nohelp.py": {"C3": "FAIL"},
         "wide.py": {"C2": "OK"},          # return 15 不得被判为退出码
+        "thin.py": {"C1": "OK"},          # 薄入口沿 build_parser import 反射到 description
     }
     missed = 0
     with tempfile.TemporaryDirectory() as tmp:
@@ -327,6 +371,12 @@ def main():
         (root / "references").mkdir()
         (root / "references" / "ops.md").write_text("占位 ops\n", encoding="utf-8")
         (root / "SKILL.md").write_text("# 占位\n", encoding="utf-8")
+        helper_dir = root / "scripts" / "aiwf" / "application"
+        helper_dir.mkdir(parents=True)
+        (helper_dir / "lifecycle.py").write_text(
+            'import argparse\n\ndef build_parser():\n'
+            '    ap = argparse.ArgumentParser(description="薄入口脚本")\n'
+            '    ap.add_argument("plan", help="计划路径")\n    return ap\n', encoding="utf-8")
         for name, body in cases.items():
             (root / "scripts" / name).write_text(body, encoding="utf-8")
         res = {item.split()[0]: lvl for lvl, item, _ in check(root)}

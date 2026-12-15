@@ -11,12 +11,14 @@ from pathlib import Path
 
 from aiwf.contracts.diagnostics import Diagnostic, DiagnosticCollector
 from aiwf.domain import trace as _trace
-from checks_core import (
+from aiwf.contracts.specs import (
     LOOP_AUTO_DEFAULTS,
     LOOP_EXEMPT_KEY,
     LOOP_EXEMPT_PLACEHOLDER,
     LOOP_KEY,
     LOOP_MAX_ROUNDS_DEFAULT,
+)
+from aiwf.domain.plan_helpers import (
     _loop_auto_cfg,
     _task_dir,
     _validate_loop_block,

@@ -9,11 +9,18 @@
     "adapters/__init__.py",
     "adapters/tools.py",
     "application/__init__.py",
+    "application/check_plan.py",
+    "application/check_skill.py",
     "application/docgen.py",
+    "application/lifecycle.py",
     "contracts/__init__.py",
     "contracts/diagnostics.py",
+    "contracts/specs.py",
     "domain/__init__.py",
+    "domain/artifacts.py",
+    "domain/category_decl.py",
     "domain/numeric.py",
+    "domain/plan_helpers.py",
     "domain/scope.py",
     "domain/trace.py",
     "validation/__init__.py",
@@ -21,8 +28,12 @@
     "validation/checkpoint.py",
     "validation/content.py",
     "validation/context.py",
+    "validation/engine.py",
     "validation/entry.py",
     "validation/loop.py",
-    "validation/package.py"
+    "validation/plan_rules.py",
+    "validation/verdicts.py",
+    "validation/package.py",
+    "validation/skill_rules.py"
   ]
 }
