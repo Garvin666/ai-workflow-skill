@@ -1,0 +1,136 @@
+{
+  "protocol": "aiwf-modes/1",
+  "version": 1,
+  "title": "产出结构轴模式登记（独立模式 / 附属子阶段）",
+  "description": "产出结构轴模式登记（独立模式 / 可单独触发的子阶段 / 附属输出）：索引、数量、编号与手册的唯一机器源。scripts/checks.py skill 的模式契约判据读本表 + references/mode-cards.md 卡片 + 各手册编号；SKILL.md 的 gen:mode-index 块由 checks.py gendocs 自本表生成，勿手改。",
+  "independent_modes": [
+    {
+      "id": "homework",
+      "name": "作业模式",
+      "manual": "references/homework-mode.md",
+      "ids": [
+        "S0",
+        "S1",
+        "S2"
+      ],
+      "layer": "独立模式"
+    },
+    {
+      "id": "research",
+      "name": "科研模式",
+      "manual": "references/research-mode.md",
+      "ids": [
+        "R0",
+        "R1",
+        "R2",
+        "R3",
+        "R4",
+        "R5",
+        "R6",
+        "N1",
+        "N2",
+        "N3",
+        "N4",
+        "N5",
+        "N6"
+      ],
+      "layer": "独立模式"
+    },
+    {
+      "id": "teardown",
+      "name": "逆向拆解模式",
+      "manual": "references/teardown-mode.md",
+      "ids": [
+        "D0",
+        "D1",
+        "D2",
+        "D3",
+        "D4",
+        "D5",
+        "T1",
+        "T2",
+        "T3",
+        "T4"
+      ],
+      "layer": "独立模式"
+    },
+    {
+      "id": "diagram",
+      "name": "图示设计模式",
+      "manual": "references/diagram-mode.md",
+      "ids": [
+        "P0",
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "F1",
+        "F2",
+        "F3",
+        "F4",
+        "F5",
+        "F6",
+        "F7",
+        "F8"
+      ],
+      "layer": "独立模式"
+    },
+    {
+      "id": "ppt",
+      "name": "PPT 模式",
+      "manual": "references/ppt-mode.md",
+      "ids": [
+        "Y0",
+        "Y1",
+        "Y2",
+        "Y3",
+        "Y4",
+        "E1",
+        "E2",
+        "E3",
+        "E4",
+        "E5",
+        "E6"
+      ],
+      "layer": "独立模式"
+    },
+    {
+      "id": "discussion",
+      "name": "讨论模式",
+      "manual": "references/discussion-mode.md",
+      "ids": [
+        "DM0",
+        "DM1",
+        "DM2",
+        "DM3",
+        "DM4",
+        "DM-N1",
+        "DM-N2",
+        "DM-N3"
+      ],
+      "layer": "独立模式"
+    }
+  ],
+  "attached_substages": [
+    {
+      "id": "method-card",
+      "name": "方法原理卡片",
+      "manual": "references/method-card-mode.md",
+      "parent": "科研模式",
+      "layer": "附属输出"
+    },
+    {
+      "id": "literature-reading",
+      "name": "文献阅读",
+      "manual": "references/literature-reading-mode.md",
+      "parent": "科研模式",
+      "ids": [
+        "Q1",
+        "Q2",
+        "Q3",
+        "Q4"
+      ],
+      "layer": "可单独触发的子阶段"
+    }
+  ]
+}

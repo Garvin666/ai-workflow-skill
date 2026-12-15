@@ -47,6 +47,9 @@ from checks_core import (  # noqa: F401
     warn,
 )
 
+# trace 归属语义（v4.53.0 / P2-1）：单步绑定判定与切分规则由 domain 层单一实现。
+from aiwf.domain import trace as _trace  # noqa: E402
+
 def cmd_status(workspace: Path, archive_days: int, max_tasks: int, light: bool = False) -> int:
     tasks_root = workspace / "tasks"
     if not tasks_root.exists():
@@ -422,6 +425,10 @@ def cmd_trace(plan_path: Path, step: str | None, action: str, command: str,
       · `tokens`      —— 本步 token 用量（≥0）。**量不到就留空，不许估** ——
                         留空在统计里是"未采集"，填错是"假数据"，后者更贵。
     ⚠️ 四个字段一律**可选**：旧 trace 行不带它们仍然合法（向后兼容），统计侧按"未采集"处理。
+
+    v4.53.0 / P2-1（写入侧）：`--action retry|loop` 必须绑定**单个步骤 id**（`--step 3`）；
+    合并步骤写法（`--step "1,2"`）直接拒绝（rc=2，不落盘）—— 合并事件无法归属单步计量。
+    旧合并 retry/loop 记录读取侧仍兼容（只计覆盖，标「归属不明」WARN）。
     """
     tf = _task_dir(plan_path) / "trace.jsonl"
     if replay:
@@ -438,6 +445,16 @@ def cmd_trace(plan_path: Path, step: str | None, action: str, command: str,
     if not step:
         print("[ERROR] --step 必填（--replay 时不需要）", file=sys.stderr)
         return 2
+    # v4.53.0 / P2-1（写入侧强制）：retry / loop 事件必须绑定**恰好一个**步骤 id。
+    # 合并 `step="1,2"` 的 retry/loop 行无法归属「重试/轮次属于哪一步」，读取侧只能报归属不明；
+    # 旧记录仍兼容读取（只计覆盖），新写入直接拒绝（退出码 2，不落盘）。
+    if action in _trace.SINGLE_STEP_ACTIONS:
+        _ids = _trace.split_steps(step)
+        if len(_ids) != 1:
+            print("[ERROR] --action %s 须绑定单个步骤 id（step=%r 切出 %d 个：%s）—— "
+                  "合并事件无法归属重试/轮次；请按步骤各写一行"
+                  % (action, step, len(_ids), "、".join(_ids) or "无"), file=sys.stderr)
+            return 2
     if outcome is not None and outcome not in VALID_TRACE_OUTCOMES:
         print("[ERROR] --outcome 须在 %s 内，实际 %r" % ("/".join(VALID_TRACE_OUTCOMES), outcome),
               file=sys.stderr)

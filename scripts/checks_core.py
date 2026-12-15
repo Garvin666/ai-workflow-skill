@@ -22,6 +22,31 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+# v4.51.4 / 架构评估 P0-2：交付物解析统一到 `artifacts.py`（唯一事实源）。
+#   本模块保留旧名作为兼容导出（`audit_step` / `_step_tokens` / `_candidate_paths` /
+#   `_is_file_like` / `_expand_braces` / `_clean_token`），`checks.py` 的 `from checks_core import *`
+#   与 `checks_judges` / `checks_cmds` 的显式导入面因此保持不变。
+from artifacts import (  # noqa: F401
+    audit_step,
+    candidate_paths as _candidate_paths,
+    clean_token as _clean_token,
+    deliverable_paths,
+    expand_braces as _expand_braces,
+    is_file_like as _is_file_like,
+    legacy_deliverable_paths,
+    protected_paths,
+    split_tokens as _split_tokens,
+    step_tokens as _step_tokens,
+)
+
+# v4.53.0 / 架构评估 P2-2：范围常量定义处迁至 `aiwf/domain/scope.py`（零外部依赖小模块，
+#   `gate.py` 按路径直接加载该文件而不再加载整个 CLI）；本模块保留旧名导出，
+#   `checks.py` 的 `from checks_core import *` 与 `guard_constants.py` 口径不变。
+from aiwf.domain.scope import INFRA_EXCEPTIONS, SCOPE_AUTH_KEY  # noqa: F401
+# v4.53.0 / P1-3 + P2-1：trace 语义统一到 `aiwf/domain/trace.py`（覆盖 vs 单步绑定）；
+#   `_read_trace` / `_read_trace_records` / `_loop_trigger_hits` 旧函数保留为委托壳。
+from aiwf.domain import trace as _aiwf_trace
+
 DEFAULT_SKILL_DIR = Path.home() / ".workbuddy" / "skills" / "ai-workflow"
 TEMPLATE_FIELDS = (
     "task_type",
@@ -94,7 +119,7 @@ VALID_COMMIT_TYPES = ("feat", "fix", "refactor", "docs")
 #   ⚠️ 与「步骤状态」（待办/进行中/完成/受阻/熔断）**是不同物理量**：那个描述计划里的
 #   位置，这个描述一次执行的结果；不得合并、不得互推（`blocked` ≠ `受阻` 的同义改写，
 #   前者是一次事件被挡住，后者是计划里的一个步骤停在原地）。
-VALID_TRACE_OUTCOMES = ("ok", "fail", "blocked", "skip")
+VALID_TRACE_OUTCOMES = _aiwf_trace.TRACE_OUTCOMES   # 单一源：aiwf.domain.trace.TRACE_OUTCOMES
 DECISION_KEYS = ("决策点", "能力类", "依据", "选择")
 REVISION_KEYS = ("触发", "变化", "时间")
 MAX_REVISIONS = 3  # 超上限说明初始拆解有问题，应停下与用户重新对齐目标（非熔断）
@@ -114,12 +139,8 @@ REF_EXTERNAL_PREFIXES = (".workbuddy/", ".scratch/", "历史数据集/", "backen
                          "indicators/", "daily_scheduler/", "tests/")
 REF_PLACEHOLDER = re.compile(r"N{2,}|Y{2,}|M{2,}|D{2,}|<|>|\{|\}|xxx|XXX")
 REF_PATTERN = re.compile(r"`([A-Za-z0-9_./\u4e00-\u9fff-]+\.(?:md|yaml|py|ps1))`")
-INFRA_EXCEPTIONS = (
-    "/.workbuddy/skills/",
-    "/.workbuddy/binaries/python/envs/ai-workflow/",
-    "/.workbuddy/cache/ai-workflow/",
-)
-SCOPE_AUTH_KEY = "越界授权"
+# v4.53.0：`INFRA_EXCEPTIONS` / `SCOPE_AUTH_KEY` 定义处已迁至 `aiwf/domain/scope.py`
+#   （顶部已 import 旧名；此处不再写第二份字面量 —— 同一物理量只留一处定义）。
 SCOPE_HINT = ("（相对路径以 --base 为基准，故越界只可能来自绝对路径或 `..` 上跳；"
               "确需在工作区根之外产出时，须先取得用户**当次**授权并登记 `meta.越界授权`）")
 results: list[tuple[str, str, str]] = []  # (状态, 检查项, 说明)
@@ -628,31 +649,10 @@ def _frontmatter(text: str) -> str:
     m = re.match(r"\A---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)", text, re.S)
     return m.group(1) if m else ""
 
-def _expand_braces(token: str) -> list[str]:
-    """展开 {a,b} 花括号组合（plan 中常见的批量路径写法）。"""
-    m = re.search(r"\{([^{}]*)\}", token)
-    if not m:
-        return [token]
-    out = []
-    for part in m.group(1).split(","):
-        out.extend(_expand_braces(token[: m.start()] + part.strip() + token[m.end():]))
-    return out
-
-def _candidate_paths(raw: str, base: Path) -> list[Path]:
-    raw = _clean_token(raw).strip().strip('"').strip("'")
-    p = Path(raw)
-    if p.is_absolute():
-        return [p]
-    # 【v2.5.2】交付物**只**在「本次任务基准目录（--base，应为工作区根）」下解析，候选唯一。
-    # 移除的两条通道均属假 PASS（夹具 A/B 实测，见 tasks/技能增强-ai-workflow-v2.5.2-2026-09-11/）：
-    #   1) ~/.workbuddy/<p> —— 固定前缀兜底，使工作区内并不存在的交付物被
-    #      ~/.workbuddy/skills/<技能>/… 的同名文件"救活"；
-    #   2) base.parent/<p> —— 基准的上级，使交付物落在工作区根之外也判 PASS，与红线③冲突。
-    # 需要声明工作区根之外的文件（如跨目录改技能本体）时，交付物**必须写绝对路径**。
-    return [base / p]
-
-def _is_file_like(token: str) -> bool:
-    return bool(re.search(r"\.[A-Za-z0-9]{1,5}$", token.strip())) or "/" in token or "\\" in token
+# v4.51.4：`_expand_braces` / `_candidate_paths` / `_is_file_like` 已迁至 `artifacts.py`，
+#   顶部 import 仍导出旧名（`checks_judges` / `checks_cmds` 的导入面不变）。
+#   `_candidate_paths` 的唯一候选口径（相对路径只以 --base 为基准，v2.5.2 收窄）随迁，
+#   旧两条兜底通道已移除的理由见 `artifacts.candidate_paths` docstring。
 
 def _require_yaml():
     """导入 pyyaml；缺失时给出可执行的修复指引并以 2 退出（避免裸 traceback 与假绿）。"""
@@ -673,30 +673,8 @@ def load_plan(path: Path) -> dict:
         path = path / "plan.yaml"
     return yaml.safe_load(path.read_text(encoding="utf-8-sig")) or {}
 
-def _clean_token(token: str) -> str:
-    """剥离交付物字段里常见的括号注释，如 `路径/文件.md（说明）`。"""
-    return re.sub(r"[（(][^）)]*[）)]\s*$", "", token).strip()
-
-def audit_step(s: dict, base: Path) -> dict:
-    """返回单步对账结果：{id, 状态, 交付物总数, 存在数, 缺失列表, 非文件型列表}"""
-    raw = str(s.get("交付物", "")).strip()
-    tokens: list[str] = []
-    for variant in _expand_braces(raw):  # 先展开 {a,b}，再按分隔符切分
-        tokens.extend(_clean_token(t) for t in re.split(r"[、,;；]|\s／\s", variant) if t.strip())
-    missing, nonfile = [], []
-    for token in tokens:
-        if not _is_file_like(token):
-            nonfile.append(token)
-        elif not any(c.exists() for c in _candidate_paths(token, base)):
-            missing.append(token)
-    return {
-        "id": s.get("id", "?"),
-        "状态": str(s.get("状态", "")).strip(),
-        "交付物总数": len([t for t in tokens if _is_file_like(t)]),
-        "存在数": len([t for t in tokens if _is_file_like(t)]) - len(missing),
-        "缺失": missing,
-        "非文件型": nonfile,
-    }
+# v4.51.4：`_clean_token` / `audit_step` 已迁至 `artifacts.py`（顶部 import 兼容导出）。
+#   `audit_step` 的返回结构（id/状态/交付物总数/存在数/缺失/非文件型）保持不变。
 
 def _pad(text: str, width: int) -> str:
     """按显示宽度补齐（中文/全角算 2 列）。"""
@@ -975,13 +953,7 @@ def _step_input_paths(s: dict, base: Path) -> list[Path]:
     return out
 
 
-def _step_tokens(s: dict) -> list[str]:
-    """与 audit_step 同一套切分口径（花括号展开 → 分隔符切分 → 剥括号注释）。"""
-    raw = str(s.get("交付物", "") or "").strip()
-    out: list[str] = []
-    for variant in _expand_braces(raw):
-        out.extend(_clean_token(t) for t in re.split(r"[、,;；]|\s／\s", variant) if t.strip())
-    return out
+# v4.51.4：`_step_tokens` 已迁至 `artifacts.step_tokens`（顶部 import 兼容导出）。
 
 class _DeclError(Exception):
     """声明块形不合法。**抛异常而不是返回空集** —— 静默回落空集会让判据变成"永远全绿"。"""
@@ -1112,61 +1084,12 @@ def _loop_auto_cfg(cfg) -> dict:
 
 
 def _loop_trigger_hits(recs: list, sid: str, auto: dict, n_steps: int) -> list:
-    """判一个**尚无 `循环` 块**的步骤是否该自动启用 loop，返回命中理由列表。
+    """委托 `aiwf.domain.trace.loop_trigger_hits`（v4.53.0 / P2-1：只认**单步绑定**事件）。
 
-    只读 `trace.jsonl` 的**硬事实**，不采信任何自报字段：
-      · A 收敛困难（主判据）：该步 `action=retry` 行的 `retries`（或 `attempt-1`）达阈值；
-      · B 系统性偏差（主判据）：该步 `outcome=fail` **连续**出现达阈值；
-      · C 长步骤（辅助，默认关闭）：`duration_ms` 累加达阈值 —— 阈值 0 时不参与。
-
-    ⚠️ 计划规模门槛（`最小步骤数`）不满足时**整段不判**：短任务开 loop 是纯浪费，
-       这条门槛同时挡住「小任务误报」这一最常见的假信号来源。
+    旧签名保留（`checks_judges` / 既有调用面不变）。合并事件不归属任何单步
+    （只计覆盖并标归属不明，见 `aiwf.domain.trace.attribution_unknown`）。
     """
-    if not auto.get("开关", True):
-        return []
-    if n_steps < int(auto.get("最小步骤数", 6)):
-        return []
-    rows = [r for r in recs if str(r.get("step", "")) == sid]
-    reasons: list[str] = []
-
-    retry_max = 0
-    for r in rows:
-        if str(r.get("action", "")) != "retry":
-            continue
-        rv = r.get("retries")
-        if isinstance(rv, int) and not isinstance(rv, bool):
-            retry_max = max(retry_max, rv)
-        else:
-            av = r.get("attempt")
-            if isinstance(av, int) and not isinstance(av, bool):
-                retry_max = max(retry_max, av - 1)
-    thr = int(auto.get("单步重试阈值", 2))
-    if retry_max >= thr:
-        reasons.append(f"该步重试已达 {retry_max} 次（阈值 {thr}）")
-
-    run = best = 0
-    for r in rows:
-        oc = str(r.get("outcome", "") or "")
-        if oc == "fail":
-            run += 1
-            best = max(best, run)
-        elif oc in VALID_TRACE_OUTCOMES:
-            run = 0
-    cthr = int(auto.get("连续失败轮数", 2))
-    if best >= cthr:
-        reasons.append(f"该步连续失败 {best} 次（阈值 {cthr}）")
-
-    ms_thr = int(auto.get("单步时长阈值_ms", 0) or 0)
-    if ms_thr > 0:
-        total = 0
-        for r in rows:
-            dv = r.get("duration_ms")
-            if isinstance(dv, int) and not isinstance(dv, bool):
-                total += dv
-        if total >= ms_thr:
-            reasons.append(f"该步累计耗时 {total}ms（阈值 {ms_thr}ms）")
-
-    return reasons
+    return _aiwf_trace.loop_trigger_hits(recs, sid, auto, n_steps)
 
 
 def _jsonl_append(path: Path, rec: dict) -> None:
@@ -1179,54 +1102,18 @@ def _task_dir(plan_path: Path) -> Path:
     return plan_path if plan_path.is_dir() else plan_path.parent
 
 def _read_trace(path: Path) -> tuple[set[str], list[str]]:
-    """读 trace.jsonl → (已记录的 step id 集合, action 列表)。坏行跳过，不算致命错误。
+    """委托 `aiwf.domain.trace.read_steps_actions`（v4.53.0 / P1-3）。
 
-    `step` 字段按分隔符**切分后**入集合：`mark --batch` 一次改多步时会把 id 合并写进
-    一格（`"15,16,17"`），不切分则 `"16" in {"15,16,17"}` 恒 False —— 闭环判据会对着
-    **已经记录过**的步骤判红（2026-12-08 实测，v4.51.2 修）。
+    覆盖语义保留：合并步骤 `step="1,2"` 切分后计入所有覆盖的 id（v4.51.2 起的切分口径
+    已收口到 domain 层唯一实现；与单步计量口径的分界见 `aiwf/domain/trace.py`）。
     """
-    ids: set[str] = set()
-    actions: list[str] = []
-    try:
-        text = path.read_text(encoding="utf-8-sig")
-    except OSError:
-        return ids, actions
-    for ln in text.splitlines():
-        ln = ln.strip()
-        if not ln:
-            continue
-        try:
-            rec = json.loads(ln)
-        except ValueError:
-            continue
-        if isinstance(rec, dict):
-            if rec.get("step") is not None:
-                # 切分口径刻意**宽于**交付物路径切分（本文件 685/983 行的
-                # `[、,;；]|\s／\s`）：trace 的 `step` 是 id 列表、id 内不含空格，
-                # 故可安全按 `\s` 切；而路径含空格，切 `\s` 会把一条路径切碎。
-                # 两处口径不同是**约束不同**，非笔误 —— 改任一处前先看另一处的输入。
-                ids.update(p for p in re.split(r"[,，、;；／/\s]+", str(rec.get("step"))) if p)
-            actions.append(str(rec.get("action", "") or ""))
-    return ids, actions
+    return _aiwf_trace.read_steps_actions(path)
+
 
 def _read_trace_records(path: Path) -> list[dict]:
-    """读 trace.jsonl → 记录字典列表（坏行跳过；与 `_read_trace` 同一跳过纪律）。"""
-    recs: list[dict] = []
-    try:
-        text = path.read_text(encoding="utf-8-sig")
-    except OSError:
-        return recs
-    for ln in text.splitlines():
-        ln = ln.strip()
-        if not ln:
-            continue
-        try:
-            rec = json.loads(ln)
-        except ValueError:
-            continue
-        if isinstance(rec, dict):
-            recs.append(rec)
-    return recs
+    """委托 `aiwf.domain.trace.read_records`（坏行/空行跳过，与 `_read_trace` 同纪律）。"""
+    return _aiwf_trace.read_records(path)
+
 
 def _attr_chain(node: ast.AST) -> str:
     """把 `a.b.c` 的属性链还原成字符串；非纯 Name/Attribute 链返回空串。"""

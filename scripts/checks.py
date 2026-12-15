@@ -8,10 +8,26 @@ v4.4.2：本体按职责层拆分为 `checks_core`（常量/通用工具）、`c
 
 **CLI 用法与输出与拆分前完全一致**（已由 baseline 逐命令 diff 验证）。
 """
+import contextlib
+import hashlib
+import io
+import json
 import os as _os, sys as _sys
 _HERE = _os.path.dirname(_os.path.abspath(__file__))
 if _HERE not in _sys.path:
     _sys.path.insert(0, _HERE)
+
+import artifacts  # noqa: E402 —— 交付物统一解析（v4.51.4；与 checks_core/cleanup × CLI 共享）
+from aiwf.contracts import ContractError  # noqa: E402 —— 契约缺失/坏 JSON（调用方 fail-closed）
+from aiwf.contracts.diagnostics import DiagnosticCollector  # noqa: E402 —— 诊断统一排序/渲染（v4.53.0 / P1-3）
+from aiwf.application import docgen as _docgen  # noqa: E402 —— 契约表 → 文档生成块（v4.52.0 / P1-2）
+from aiwf.validation import context as _vctx  # noqa: E402 —— 单次运行上下文（v4.52.0 / P1-3）
+from aiwf.validation import package as _vpackage  # noqa: E402 —— 包模块清单对账（v4.53.0 / P1-3）
+
+# `checks.py plan --json` 的结构化结果协议（v4.51.4 / 架构评估 P1-1）。
+#   ⚠️ 跨仓消费者（`cleanup_task`）只认本协议，不解析 `FAIL=` 等人读文本。
+PLAN_RESULT_PROTOCOL = "aiwf-result/1"
+PLAN_RESULT_VERSION = 1
 
 from checks_core import *          # noqa: F401,F403 —— 常量与通用工具（含 INFRA_EXCEPTIONS / CODE_EXT / SELFTOOL_KEYS）
 from checks_core import (          # noqa: F401 —— 下划线开头的模块级变量，`import *` 不导出，显式补齐
@@ -24,6 +40,7 @@ from checks_core import (          # noqa: F401 —— 下划线开头的模块�
     _TRACE_HINT,
 )
 from checks_parity import (  # noqa: F401
+    _check_contract_rules,
     _check_humanize_parity,
     _check_parity,
     _check_thinking_band_source,
@@ -62,6 +79,7 @@ from checks_judges import (  # noqa: F401
     flush_absent,
     reset_absent,
     reset_exempt_caches,
+    set_cleanup_phase,
     set_exempt_context,
 )
 from checks_cmds import (  # noqa: F401
@@ -205,73 +223,113 @@ def _check_entry_budget(skill_dir: Path) -> None:
         ok("入口手册体量预算", detail)
 
 
-# ---- 模式接口卡契约（v4.42.0）----
-# 唯一登记表：卡片名 → (手册文件, 须在手册中可追溯的编号)
-# ⚠️ 新增/改名模式时**只改这一处**，不要把清单抄进文档（硬约定第 4 条：同一物理量不写两处）。
-MODE_CARDS = {
-    "作业模式": ("homework-mode.md", ("S0", "S1", "S2")),
-    "科研模式": ("research-mode.md",
-                 ("R0", "R1", "R2", "R3", "R4", "R5", "R6",
-                  "N1", "N2", "N3", "N4", "N5", "N6")),
-    "逆向拆解模式": ("teardown-mode.md",
-                     ("D0", "D1", "D2", "D3", "D4", "D5",
-                      "T1", "T2", "T3", "T4")),
-    "图示设计模式": ("diagram-mode.md",
-                     ("P0", "P1", "P2", "P3", "P4",
-                      "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8")),
-    "PPT 模式": ("ppt-mode.md",
-                 ("Y0", "Y1", "Y2", "Y3", "Y4",
-                  "E1", "E2", "E3", "E4", "E5", "E6")),
-    "讨论模式": ("discussion-mode.md",
-                 ("DM0", "DM1", "DM2", "DM3", "DM4",
-                  "DM-N1", "DM-N2", "DM-N3")),
-}
-# 有手册但不独立成卡的两份：方法卡片是科研 R5 的第三通道，文献阅读是科研 R2 子阶段。
-MODE_DOC_EXEMPT = {"method-card-mode.md", "literature-reading-mode.md"}
+# ---- 模式接口卡契约（v4.42.0；v4.52.0 / P1-2 改为契约表驱动）----
+# 唯一登记表：`assets/contracts/modes.json`（协议 aiwf-modes/1）。
+# 本文件只保留**兼容导出**常量（按契约派生），不再手写清单 —— 同一物理量不在两处定义。
+MODE_CONTRACT_PROTOCOL = "aiwf-modes/1"
+MODE_CONTRACT_VERSION = 1
 CARD_REQUIRED_FIELDS = ("触发", "前置路由", "验收")
+CARDS_DOC_REL = "references/mode-cards.md"
+
+try:
+    MODE_CARDS = _docgen.mode_cards_from_contract()          # {名称: (手册文件名, 编号元组)}
+    MODE_DOC_EXEMPT = _docgen.attached_docs_from_contract()  # 附属登记手册文件名集合
+except ContractError as _exc:                                 # 契约缺失/坏 JSON：由判据 FAIL，不阻断导入
+    MODE_CARDS, MODE_DOC_EXEMPT = {}, set()
+    _MODE_CONTRACT_ERR = f"{type(_exc).__name__}: {_exc}"
+else:
+    _MODE_CONTRACT_ERR = ""
 
 
 def _check_mode_contracts(skill_dir: Path) -> None:
-    """模式接口卡契约四条（v4.42.0）—— 保证「主干声明 ↔ 手册实现」不脱节。
+    """模式接口卡契约（v4.42.0；v4.52.0 起契约表驱动：`assets/contracts/modes.json`）。
 
-    **存在意义**：接口卡把模式从 SKILL.md 正文降为「主干声明 + 手册实现」之后，
-    声明侧与实现侧之间**此前没有任何机器约束** —— 卡片可以声明 N1–N6 而手册里删掉 N4，
+    **存在意义**：接口卡把模式从入口正文降为「登记表 + 卡片明细（`references/mode-cards.md`）+ 手册实现」
+    之后，声明侧与实现侧之间必须有机器约束 —— 卡片可以声明 N1–N6 而手册里删掉 N4，
     也可以新增一份 `*-mode.md` 却没有对应卡片，两种都不会被既有判据发现。
 
-    **诚实边界**：只判**结构对齐**（清单、字段、指针、编号可追溯），
-    不判内容质量、不判编号语义是否合理、不判卡片写得对不对。
+    **判据**：① 登记表自洽（协议/版本/名称与手册唯一/编号跨登记唯一/附属 layer 合法且 parent 已登记）
+    ② 清单双向一致（独立卡 ↔ 登记表 ↔ 磁盘手册；未登记 `*-mode.md` 即 FAIL）③ 卡片字段完整
+    ④ 细则指针可达 ⑤ 编号可追溯（独立模式与附属子阶段都查）⑥ 入口章节存在。
+
+    **诚实边界**：只判**结构对齐**，不判内容质量、不判编号语义是否合理、不判卡片写得对不对。
     """
-    sm = skill_dir / "SKILL.md"
-    text = sm.read_text(encoding="utf-8")
-    m = re.search(r"^## 模式接口卡.*?(?=\n## )", text, re.S | re.M)
-    if not m:
-        fail("模式契约：接口卡章节存在", "未找到 `## 模式接口卡` 章节")
+    if _MODE_CONTRACT_ERR:
+        fail("模式契约：登记表可读", _MODE_CONTRACT_ERR)
         return
-    ok("模式契约：接口卡章节存在")
-    sec = m.group(0)
+    try:
+        modes = _docgen.load_modes()
+    except ContractError as exc:
+        fail("模式契约：登记表可读", str(exc))
+        return
+
+    indep = modes.get("independent_modes") or []
+    attached = modes.get("attached_substages") or []
+    probs: list[str] = []
+    if modes.get("protocol") != MODE_CONTRACT_PROTOCOL or modes.get("version") != MODE_CONTRACT_VERSION:
+        probs.append("protocol/version=%s/%s" % (modes.get("protocol"), modes.get("version")))
+    names = [str(m.get("name", "") or "") for m in indep]
+    if any(not n for n in names) or len(names) != len(set(names)):
+        probs.append("独立模式名缺失或重复")
+    docs_all = [str(m.get("manual", "") or "").rsplit("/", 1)[-1] for m in indep + attached]
+    if any(not d for d in docs_all) or len(docs_all) != len(set(docs_all)):
+        probs.append("手册路径缺失或重复登记")
+    ids_all: list[str] = []
+    for m in indep + attached:
+        ids_all += [str(x) for x in (m.get("ids") or [])]
+    if len(ids_all) != len(set(ids_all)):
+        dup = sorted({x for x in ids_all if ids_all.count(x) > 1})
+        probs.append("编号跨登记重复：" + ",".join(dup))
+    for m in attached:
+        layer = str(m.get("layer", "") or "")
+        if layer not in _docgen.ATTACHED_LAYERS:
+            probs.append("%s 的 layer=%r 不在 %s" % (m.get("name"), layer, "/".join(_docgen.ATTACHED_LAYERS)))
+    parents = {str(m.get("parent", "") or "") for m in attached if m.get("parent")}
+    if parents - set(names):
+        probs.append("parent 未登记：" + ",".join(sorted(parents - set(names))))
+    if probs:
+        fail("模式契约：登记表自洽", "；".join(probs[:4]))
+    else:
+        ok("模式契约：登记表自洽",
+           "独立 %d + 附属 %d（编号 %d 项，来源 assets/contracts/modes.json）"
+           % (len(indep), len(attached), len(ids_all)))
+
+    sm_text = (skill_dir / "SKILL.md").read_text(encoding="utf-8")
+    if not re.search(r"^## 模式接口卡", sm_text, re.M):
+        fail("模式契约：接口卡章节存在", "入口未找到 `## 模式接口卡` 章节（最短约束 + 生成索引）")
+    else:
+        ok("模式契约：接口卡章节存在", "入口保留最短约束与生成索引")
+
     refdir = skill_dir / "references"
+    cards_path = skill_dir / CARDS_DOC_REL
+    if not cards_path.is_file():
+        fail("模式契约：卡片明细存在", f"缺 {CARDS_DOC_REL}（卡片全文外迁位置）")
+        return
+    cards_text = cards_path.read_text(encoding="utf-8")
+    declared = re.findall(r"^### ([^（\n]+?)（", cards_text, re.M)
+    on_disk = {p.name for p in refdir.glob("*-mode.md")}
+    expected_map = {str(m.get("name", "")): str(m.get("manual", "")).rsplit("/", 1)[-1] for m in indep}
+    expected_docs = set(expected_map.values()) | {str(m.get("manual", "")).rsplit("/", 1)[-1] for m in attached}
 
     # ① 清单双向一致：卡片集合 ↔ 登记表 ↔ 磁盘手册，三方差集为空
-    declared = re.findall(r"^### ([^（\n]+?)（", sec, re.M)
-    on_disk = {p.name for p in refdir.glob("*-mode.md")}
-    expected_docs = {d for d, _ in MODE_CARDS.values()}
     bad = []
-    if set(declared) != set(MODE_CARDS):
-        bad.append("卡片=%s 登记表=%s" % (sorted(set(MODE_CARDS) - set(declared)) or "-",
-                                          sorted(set(declared) - set(MODE_CARDS)) or "-"))
+    if set(declared) != set(expected_map):
+        bad.append("卡片=%s 登记表=%s" % (sorted(set(expected_map) - set(declared)) or "-",
+                                          sorted(set(declared) - set(expected_map)) or "-"))
     if expected_docs - on_disk:
         bad.append("手册缺失：" + ",".join(sorted(expected_docs - on_disk)))
-    if on_disk - expected_docs - MODE_DOC_EXEMPT:
-        bad.append("有手册无卡片且未豁免：" + ",".join(sorted(on_disk - expected_docs - MODE_DOC_EXEMPT)))
+    extra = on_disk - expected_docs
+    if extra:
+        bad.append("有手册无卡片且未豁免：" + ",".join(sorted(extra)))
     if bad:
         fail("模式契约：清单双向一致", "；".join(bad))
     else:
+        attached_docs = {str(m.get("manual", "")).rsplit("/", 1)[-1] for m in attached}
         ok("模式契约：清单双向一致",
-           "%d 张卡 ↔ %d 份手册，另 %d 份归子阶段（%s）"
-           % (len(declared), len(expected_docs), len(MODE_DOC_EXEMPT),
-              ",".join(sorted(MODE_DOC_EXEMPT))))
+           "%d 张卡 ↔ %d 份独立手册，另 %d 份附属子阶段手册（%s）"
+           % (len(declared), len(expected_map), len(attached_docs), ",".join(sorted(attached_docs))))
 
-    parts = re.split(r"^### ", sec, flags=re.M)[1:]
+    parts = re.split(r"^### ", cards_text, flags=re.M)[1:]
 
     # ② 字段完整：每张卡必须自带触发/前置路由/验收，且至少含义务或结构
     incomplete = []
@@ -292,7 +350,7 @@ def _check_mode_contracts(skill_dir: Path) -> None:
     wrong = []
     for part in parts:
         name = part.split("（", 1)[0].strip() or "?"
-        want = MODE_CARDS.get(name, (None,))[0]
+        want = expected_map.get(name)
         ptrs = re.findall(r"references/([\w\-]+-mode\.md)", part)
         if not ptrs:
             wrong.append("%s 无详情指针" % name)
@@ -303,23 +361,121 @@ def _check_mode_contracts(skill_dir: Path) -> None:
     else:
         ok("模式契约：细则指针可达", "每张卡均指向自己的手册")
 
-    # ④ 编号可追溯：卡片声明的阶段/义务编号必须能在对应手册里检到
+    # ④ 编号可追溯：登记表声明的阶段/义务编号必须能在对应手册里检到（独立 + 附属全查）
     untraceable = []
     total_ids = 0
-    for name, (doc, ids) in MODE_CARDS.items():
+    for m in indep + attached:
+        mname = str(m.get("name", ""))
+        doc = str(m.get("manual", "")).rsplit("/", 1)[-1]
+        ids = [str(x) for x in (m.get("ids") or [])]
         d = refdir / doc
-        if not d.exists():
-            untraceable.append("%s:%s 不存在" % (name, doc))
+        total_ids += len(ids)
+        if not d.is_file():
+            untraceable.append("%s:%s 不存在" % (mname, doc))
             continue
         dt = d.read_text(encoding="utf-8")
         miss = [i for i in ids if i not in dt]
-        total_ids += len(ids)
         if miss:
-            untraceable.append("%s 的 %s 在 %s 中检不到" % (name, ",".join(miss), doc))
+            untraceable.append("%s 的 %s 在 %s 中检不到" % (mname, ",".join(miss), doc))
     if untraceable:
         fail("模式契约：编号可追溯", "；".join(untraceable))
     else:
-        ok("模式契约：编号可追溯", "%d 组编号共 %d 项，全部在手册中有定义" % (len(MODE_CARDS), total_ids))
+        ok("模式契约：编号可追溯",
+           "%d 组编号共 %d 项，全部在手册中有定义" % (len(indep) + len(attached), total_ids))
+
+
+def _check_docgen_sync(skill_dir: Path) -> None:
+    """生成块同步（v4.52.0 / P1-2）：`gen:mode-index`（SKILL.md）与 `gen:plan-contract`（data-model.md）。
+
+    与 `checks.py gendocs` 同一渲染函数（`aiwf.application.docgen`）：文档里的数量/索引/必填摘要
+    不再手写，契约改动后忘跑生成 = FAIL（提示跑 gendocs）。
+    """
+    try:
+        items = [
+            ("SKILL.md", _docgen.MODE_INDEX_BEGIN, _docgen.MODE_INDEX_END, _docgen.render_mode_index()),
+            ("references/data-model.md", _docgen.PLAN_SUMMARY_BEGIN, _docgen.PLAN_SUMMARY_END,
+             _docgen.render_plan_summary()),
+        ]
+    except ContractError as exc:
+        fail("口径守卫：生成块同步", f"契约不可读：{exc}")
+        return
+    missing, stale = [], []
+    for rel, b, e, want in items:
+        p = skill_dir / rel
+        if not p.is_file():
+            missing.append(rel)
+            continue
+        t = p.read_text(encoding="utf-8")
+        i, j = t.find(b), t.find(e)
+        if i < 0 or j < 0 or j < i:
+            missing.append(rel)
+            continue
+        if t[i + len(b):j].strip("\n") != want.strip("\n"):
+            stale.append(rel)
+    if missing:
+        fail("口径守卫：生成块标记存在",
+             "缺标记：" + ",".join(missing) + "（保留 gen 标记并跑 `python scripts/checks.py gendocs`）")
+    elif stale:
+        fail("口径守卫：生成块同步",
+             "漂移：" + ",".join(stale) + "（跑 `python scripts/checks.py gendocs` 重生成）")
+    else:
+        ok("口径守卫：生成块同步", "mode-index 与 plan-contract 两处均与契约渲染一致（%d 块）" % len(items))
+
+
+def _check_result_contract(skill_dir: Path) -> None:
+    """结果协议同源（v4.52.0 / P1-2）：`assets/contracts/result-v1.json` ↔ `plan --json` payload。
+
+    不碰真实计划：用一个合成诊断调 `_plan_result_payload`，断言 `required_*` 列出的键全部在；
+    `protocol` / `version` 常量与契约一致（契约缺失/坏 JSON = FAIL，不静默降级）。
+    """
+    try:
+        contract = _docgen.load("result-v1.json")
+    except ContractError as exc:
+        fail("口径守卫：结果协议契约", str(exc))
+        return
+    probs: list[str] = []
+    if contract.get("protocol") != PLAN_RESULT_PROTOCOL or contract.get("version") != PLAN_RESULT_VERSION:
+        probs.append("protocol/version=%s/%s ≠ %s/%s" % (
+            contract.get("protocol"), contract.get("version"),
+            PLAN_RESULT_PROTOCOL, PLAN_RESULT_VERSION))
+    sample = _plan_result_payload(Path("<selftest>/plan.yaml"), Path("<selftest>"), "final", 0,
+                                  [("OK", "样例项", "说明"), ("FAIL", "阻断项", "")],
+                                  {"protocol": "aiwf-artifacts/1", "version": 1}, {"meta": {"任务": "t", "任务层级": "L2"}, "steps": []})
+    checks = [
+        ("required_top_level", set(contract.get("required_top_level") or []), set(sample)),
+        ("required_summary", set(contract.get("required_summary") or []), set(sample["summary"])),
+        ("required_diagnostic", set(contract.get("required_diagnostic") or []),
+         {k for d in sample["diagnostics"] for k in d}),
+        ("required_plan", set(contract.get("required_plan") or []), set(sample["plan"])),
+    ]
+    for label, want, got in checks:
+        if not want:
+            probs.append(f"{label} 为空（契约缺声明）")
+        elif want - got:
+            probs.append(f"{label} 缺键：{','.join(sorted(want - got))}")
+    inv = contract.get("invariants") or {}
+    if inv:
+        # 合成样例：1 OK + 1 FAIL，code=0 —— 校验几条可在此核的恒等式
+        if sample["blocking"] != sample["summary"]["FAIL"]:
+            probs.append("invariant blocking==FAIL 不成立")
+        if sample["summary"]["total"] != len(sample["diagnostics"]):
+            probs.append("invariant total==len(diagnostics) 不成立")
+        if sample["diagnostics"] and [d["seq"] for d in sample["diagnostics"]] != list(range(1, len(sample["diagnostics"]) + 1)):
+            probs.append("invariant seq 连续不成立")
+    if probs:
+        fail("口径守卫：结果协议契约（contract ↔ payload）", "；".join(probs[:4]))
+    else:
+        ok("口径守卫：结果协议契约（contract ↔ payload）",
+           f"协议 {PLAN_RESULT_PROTOCOL} v{PLAN_RESULT_VERSION}；顶层/汇总/诊断/计划摘要键集齐全")
+
+
+def _check_aiwf_package(skill_dir: Path) -> None:
+    """包模块清单对账（v4.53.0 / P1-3 收尾）：未被 import 的占位文件缺失也要被发现。
+
+    判据实现与契约读取在 `aiwf.validation.package.check_package`（诊断列表；本函数只转发）。
+    """
+    for d in _vpackage.check_package(skill_dir):
+        {"OK": ok, "FAIL": fail, "SKIP": skip, "WARN": warn}[d.status](d.item, d.note)
 
 
 # ---- 技能可见性双开关（v4.43.0）----
@@ -642,9 +798,16 @@ def check_skill(skill_dir: Path) -> int:
     else:
         fail("plan-template.yaml 存在")
 
-    pyfiles = sorted((skill_dir / "scripts").glob("*.py"))
-    if not pyfiles:
-        fail("脚本存在", "scripts/*.py 为空")
+    scripts_dir = skill_dir / "scripts"
+    pyfiles = sorted(scripts_dir.glob("*.py"))
+    # v4.52.0 / P1-3：编译口径分三档 ——「需编译的全部模块」= scripts/**/*.py（含嵌套包，递归）；
+    #   「公开 CLI」= 顶层 scripts/*.py（iface_lint C1–C5 与 ops/SKILL 登记表只判这一档）；
+    #   「仅测试夹具」= fixtures/ 内脚本（不编译、不登记）。
+    nested_py = sorted(p for p in scripts_dir.rglob("*.py")
+                       if p.parent != scripts_dir and "__pycache__" not in p.parts
+                       and "fixtures" not in p.relative_to(scripts_dir).parts)
+    if not pyfiles and not nested_py:
+        fail("脚本存在", "scripts/**/*.py 为空")
     # ⭐ v3.4.0 / P1：**不要"为了清理而先产生"** —— 把 .pyc 写到**系统临时目录**，
     # 从根上不产生 `scripts/__pycache__`，原先的清理逻辑随之取消。
     #   为什么必须改：`py_compile.compile(str(py))` 默认把 .pyc 写进脚本同目录的
@@ -663,6 +826,22 @@ def check_skill(skill_dir: Path) -> int:
                 ok(f"py_compile：{py.name}")
             except py_compile.PyCompileError as e:
                 fail(f"py_compile：{py.name}", str(e).splitlines()[0][:120])
+        # 嵌套包模块（scripts/aiwf/**）：递归编译但汇总为一条，避免每增一个内部模块就多占一项
+        # （计数口径见 ops.md）；漏编一个即 FAIL（分发测试：删掉副本中的嵌套文件 → py_compile 失败）。
+        if nested_py:
+            nfail = 0
+            for py in nested_py:
+                rel = py.relative_to(skill_dir).as_posix()
+                try:
+                    py_compile.compile(str(py),
+                                       cfile=str(Path(pyc_dir) / (rel.replace("/", "_") + ".pyc")),
+                                       doraise=True)
+                except py_compile.PyCompileError as e:
+                    nfail += 1
+                    fail(f"py_compile：{rel}", str(e).splitlines()[0][:120])
+            if not nfail:
+                rels = [p.relative_to(scripts_dir).as_posix() for p in nested_py]
+                ok("py_compile：嵌套包模块（递归口径）", f"{len(rels)} 个：{', '.join(rels)}")
     # 兜底：清掉**历史遗留**的 `__pycache__`（本版不主动造，但旧版本可能已经留下）。
     # 用逐文件 unlink 而非递归 rmtree —— ① shim 只劫持 `shutil.rmtree`，unlink 不受影响；
     # ② 目标只是"别留下垃圾"，**扩大删除面与优化目标相反**。
@@ -681,6 +860,13 @@ def check_skill(skill_dir: Path) -> int:
     # v3.5.0 / P0-3：口径守卫 —— 手册/模板里写的取值必须与代码常量同源。放在最后，
     # 因为前面几项都是"代码自身"的完整性判据，这一项是"文档 ↔ 代码"的一致性判据。
     _check_parity(skill_dir)
+    # v4.52.0 / P1-2：机器契约 ↔ 代码常量（文档侧由上面的 _check_parity 负责，传递得三向同源）
+    _check_contract_rules(skill_dir)
+    # v4.52.0 / P1-2：生成块同步（SKILL.md 模式索引 + data-model 契约摘要）与结果协议契约
+    _check_docgen_sync(skill_dir)
+    _check_result_contract(skill_dir)
+    # v4.53.0 / P1-3 收尾：包模块清单对账（补「未被 import 的文件缺失自检不报错」缺口）
+    _check_aiwf_package(skill_dir)
     # v4.11.0：跨格式阈值同源判据（思考模块的 ambiguity_band 在 judges.json 里，guard_constants 走 AST
     # 够不到 JSON）—— 单列，不并入 PARITY_ITEMS（后者比字符串集合，本条比浮点数组 + question 结构）。
     _check_thinking_band_source(skill_dir)
@@ -704,8 +890,41 @@ def check_skill(skill_dir: Path) -> int:
     _check_version_alignment(skill_dir)
     return 0
 
-def check_plan(plan_path: Path, base: Path) -> int:
+def check_plan(plan_path: Path, base: Path, phase: str = "final") -> int:
+    """计划校验入口（v4.52.0 / P1-3：单次运行上下文包裹）。
+
+    进入前设置校验阶段并清空缺省/豁免缓存；退出（**含异常与提前 return**）后再清一次并复位阶段
+    —— 使同进程连续/反序调用与各自新进程结果一致（上下文对象见 `aiwf.validation.context`）。
+    """
+    pp = plan_path / "plan.yaml" if plan_path.is_dir() else plan_path
+    steps: list = []
+    try:
+        data0 = _require_yaml().safe_load(pp.read_text(encoding="utf-8")) or {}
+        if isinstance(data0, dict):
+            steps = data0.get("steps") or []
+    except Exception:                          # noqa: BLE001 —— plan 不可解析由主体判 FAIL，这里只取空 steps
+        steps = []
+    ctx = _vctx.make_plan_context(pp, steps, phase=phase)
+
+    def _enter(c):
+        set_cleanup_phase(c.phase)
+        reset_absent()
+        reset_exempt_caches()
+
+    def _exit(c):
+        reset_absent()
+        reset_exempt_caches()
+        set_exempt_context("", [])
+        set_cleanup_phase("final")
+
+    with _vctx.scoped(ctx, enter=_enter, exit=_exit):
+        return _check_plan_body(plan_path, base, phase)
+
+
+def _check_plan_body(plan_path: Path, base: Path, phase: str = "final") -> int:
     yaml = _require_yaml()
+    # v4.51.4：校验阶段（final 默认 / pre-clean 仅豁免尚未产生的 meta.清理 登记缺省）。
+    set_cleanup_phase(phase)
 
     if plan_path.is_dir():
         plan_path = plan_path / "plan.yaml"
@@ -731,6 +950,11 @@ def check_plan(plan_path: Path, base: Path) -> int:
         fail("steps 非空")
         return 1
     ok("steps 非空", f"{len(steps)} 步")
+
+    # v4.51.4 / P0-2：交付物清单的解析层阻断项（如换行歧义）单独 FAIL —— 清理器只认
+    #   `--json` 里的 blocking 计数，不能靠「恰好对账也缺」间接挡住。
+    for _bt in artifacts.build_manifest(data, base)["blocking"]:
+        fail(_bt["item"], _bt["note"])
 
     done_total = deliverable_ok = 0
     for s in steps:
@@ -829,12 +1053,128 @@ def check_plan(plan_path: Path, base: Path) -> int:
     _check_closure(steps, plan_path, meta)
     return 0
 
+
+def _plan_result_payload(plan_path: Path, base: Path, phase: str, code: int,
+                         diags: list, manifest: dict | None, plan_data: dict | None) -> dict:
+    """`checks.py plan --json` 的结构化结果（协议 `aiwf-result/1`，v4.51.4 / P1-1）。
+
+    包含：协议版本、阶段、诊断列表（seq/level/item/note）、汇总计数、阻断数、
+    计划摘要（路径/sha256/任务/层级/步数）与 `aiwf-artifacts/1` 交付物清单。
+    `exit_code` 与进程真实退出码同口径：有 FAIL → 1，否则沿用 `check_plan` 的 code。
+    """
+    counts = {k: sum(1 for r in diags if r[0] == k) for k in ("OK", "FAIL", "SKIP", "WARN")}
+    meta = (plan_data or {}).get("meta") or {}
+    steps = (plan_data or {}).get("steps") or []
+    sha = None
+    try:
+        if plan_path.is_file():
+            sha = hashlib.sha256(plan_path.read_bytes()).hexdigest()
+    except OSError:
+        sha = None
+    n_fail = counts["FAIL"]
+    ok = code == 0 and n_fail == 0
+    exit_code = 1 if n_fail else code
+    return {
+        "protocol": PLAN_RESULT_PROTOCOL,
+        "version": PLAN_RESULT_VERSION,
+        "command": "plan",
+        "phase": phase,
+        "ok": ok,
+        "exit_code": exit_code,
+        "summary": {**counts, "total": len(diags)},
+        "blocking": n_fail,
+        "diagnostics": [
+            {"seq": i + 1, "level": lvl, "item": item, "note": note}
+            for i, (lvl, item, note) in enumerate(diags)
+        ],
+        "plan": {
+            "path": str(plan_path),
+            "sha256": sha,
+            "task": str(meta.get("任务", "") or ""),
+            "层级": str(meta.get("任务层级", "") or ""),
+            "steps": len(steps),
+        },
+        "artifacts": manifest,
+    }
+
+
+def cmd_gendocs(skill_dir: Path, check_only: bool = False) -> int:
+    """契约表 → 文档生成块（v4.52.0 / P1-2；幂等）。
+
+    生成面仅两处（其余文档仍是手写语义说明，不被本命令触碰）：
+      · `SKILL.md` 的 `<!-- gen:mode-index -->` ← `assets/contracts/modes.json`
+      · `references/data-model.md` 的 `<!-- gen:plan-contract -->` ← `assets/contracts/plan-v1.json`
+    同一契约重复渲染逐字节一致（纯函数渲染）；`--check` 只比对不写盘，漂移 rc=1。
+    """
+    try:
+        blocks = [
+            (skill_dir / "SKILL.md", _docgen.MODE_INDEX_BEGIN, _docgen.MODE_INDEX_END,
+             _docgen.render_mode_index()),
+            (skill_dir / "references" / "data-model.md", _docgen.PLAN_SUMMARY_BEGIN, _docgen.PLAN_SUMMARY_END,
+             _docgen.render_plan_summary()),
+        ]
+    except ContractError as exc:
+        fail("文档生成：读取契约", str(exc))
+        return 1
+    bad, stale = [], False
+    for p, b, e, inner in blocks:
+        if not p.is_file():
+            bad.append(f"缺文件 {p}")
+            continue
+        raw = p.read_bytes()
+        if b"\r\n" in raw:
+            bad.append(f"{p.name} 含 CRLF（本仓约定 LF，先归一再生成）")
+            continue
+        t = raw.decode("utf-8")
+        new = _docgen.replace_block(t, b, e, inner)
+        if new is None:
+            bad.append(f"{p.name} 缺 {b}/{e} 标记")
+            continue
+        if new == t:
+            ok("文档生成：无变化", f"{p.name} 已是最新")
+            continue
+        if check_only:
+            stale = True
+            fail("文档生成：需重生成", p.name)
+            continue
+        p.write_bytes(new.encode("utf-8"))
+        ok("文档生成：已写入", f"{p.name}（LF，{len(new.encode('utf-8'))} B）")
+    if bad:
+        fail("文档生成：失败", "；".join(bad))
+    return 1 if (bad or stale) else 0
+
+
+def _emit_results(header: str | None = None, *, summary: bool = True, code: int = 0) -> int:
+    """入口统一输出（v4.53.0 / P1-3）：诊断按登记顺序稳定输出，不按级别重排。
+
+    原先 `main()` 里有两段逐字重复的 `for status, item, note in results` 打印循环；
+    统一到本函数后，诊断经 `DiagnosticCollector.ordered()`（按登记序号升序 = 规则执行顺序）
+    渲染，保留既有输出文本与异常时 FAIL/WARN 的原位置。`summary=True` 时末尾补 `result_line()`。
+    """
+    if header:
+        print(header)
+    for line in DiagnosticCollector(results).render_lines(MARKS):
+        print(line)
+    n_fail = sum(1 for r in results if r[0] == "FAIL")
+    if summary:
+        if code != 0 and not results:
+            # 环境/输入不满足，检查根本没跑起来 —— 绝不能输出"全绿"误导调用方
+            print("=== 结果：未执行（环境或输入不满足，见上方 [ERROR]）===")
+            return code
+        print(result_line())
+    return 1 if n_fail else code
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="ai-workflow 自检工具")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     p = sub.add_parser("skill", help="技能自身完整性自检")
     p.add_argument("--skill-dir", default=str(DEFAULT_SKILL_DIR))
+
+    p = sub.add_parser("gendocs", help="契约表 → 文档生成块（SKILL.md 模式索引 / data-model 契约摘要，幂等）")
+    p.add_argument("--skill-dir", default=str(DEFAULT_SKILL_DIR))
+    p.add_argument("--check", action="store_true", help="只比对不写盘（漂移 rc=1）")
 
     p = sub.add_parser("visibility", help="技能可见性双开关比对（防假复位 / 跨数据家不一致，只 WARN）")
     p.add_argument("--skills-dir", default=str(Path(__file__).resolve().parent.parent.parent),
@@ -845,6 +1185,11 @@ def main() -> None:
     p = sub.add_parser("plan", help="计划校验 + Anti-drop 对账")
     p.add_argument("target", help="plan.yaml 路径或任务目录")
     p.add_argument("--base", default=str(Path.cwd()), help="相对路径解析基准（默认当前目录）")
+    p.add_argument("--phase", choices=("final", "pre-clean"), default="final",
+                   help="校验阶段：final（默认，完整要求）/ pre-clean（仅允许 meta.清理 缺省，"
+                        "供清理器 T3 门禁使用；若已填写仍校验合法性）")
+    p.add_argument("--json", action="store_true",
+                   help="输出结构化 JSON（协议 aiwf-result/1：诊断/汇总/阻断数/计划摘要/交付物清单）")
 
     p = sub.add_parser("status", help="工作区任务总览（含交付物完成度与归档建议）")
     p.add_argument("--workspace", default=str(Path.cwd()), help="工作区根目录（含 tasks/）")
@@ -923,12 +1268,36 @@ def main() -> None:
     if args.cmd == "skill":
         code = check_skill(Path(args.skill_dir))
         name = "技能自检"
+    elif args.cmd == "gendocs":
+        code = cmd_gendocs(Path(args.skill_dir), args.check)
+        name = "文档生成"
     elif args.cmd == "visibility":
         _check_visibility(Path(args.skills_dir), [Path(h) for h in args.home] if args.home else None)
         code = 0
         name = "可见性比对"
     elif args.cmd == "plan":
-        code = check_plan(Path(args.target), Path(args.base))
+        if args.json:
+            start = len(results)
+            captured = io.StringIO()
+            with contextlib.redirect_stdout(captured):
+                code = check_plan(Path(args.target), Path(args.base), args.phase)
+            diags = list(results[start:])
+            pp = Path(args.target)
+            if pp.is_dir():
+                pp = pp / "plan.yaml"
+            plan_data = None
+            manifest = None
+            try:
+                if pp.is_file():
+                    plan_data = _require_yaml().safe_load(pp.read_text(encoding="utf-8")) or {}
+                    manifest = artifacts.build_manifest(plan_data, Path(args.base))
+            except Exception:                   # noqa: BLE001 —— 解析失败：JSON 里 artifacts=None，退出码仍按 results
+                plan_data, manifest = None, None
+            payload = _plan_result_payload(pp, Path(args.base), args.phase, code,
+                                           diags, manifest, plan_data)
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+            return payload["exit_code"]
+        code = check_plan(Path(args.target), Path(args.base), args.phase)
         name = "计划对账"
     elif args.cmd == "status":
         code = cmd_status(Path(args.workspace), args.archive_days, args.max_tasks, args.light)
@@ -960,22 +1329,10 @@ def main() -> None:
         code = cmd_metrics(Path(args.plan), args.finalize)
         name = "指标沉淀"
 
-    if args.cmd in ("skill", "plan", "visibility"):
-        print(f"=== ai-workflow {name} ===")
-        for status, item, note in results:
-            print(f"{MARKS[status]} {item}" + (f" — {note}" if note else ""))
-        n_fail = sum(1 for r in results if r[0] == "FAIL")
-        if code != 0 and not results:
-            # 环境/输入不满足，检查根本没跑起来 —— 绝不能输出"全绿"误导调用方
-            print("=== 结果：未执行（环境或输入不满足，见上方 [ERROR]）===")
-            return code
-        print(result_line())
-        return 1 if n_fail else code
+    if args.cmd in ("skill", "plan", "visibility", "gendocs"):
+        return _emit_results(f"=== ai-workflow {name} ===", summary=True, code=code)
     else:  # status / mark：表格/明细已即时打印，这里只回显结果行（status 的熔断汇总行在此可见）
-        for status, item, note in results:
-            print(f"{MARKS[status]} {item}" + (f" — {note}" if note else ""))
-        n_fail = sum(1 for r in results if r[0] == "FAIL")
-        return 1 if n_fail else code
+        return _emit_results(None, summary=False, code=code)
 
 if __name__ == "__main__":
     raise SystemExit(main())

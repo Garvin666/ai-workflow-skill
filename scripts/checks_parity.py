@@ -20,8 +20,10 @@ import tempfile
 import time
 from datetime import datetime
 from pathlib import Path
+from aiwf.contracts import ContractError, load as load_contract
 from checks_core import (  # noqa: F401
     VALID_CAPABILITY,
+    VALID_CATEGORY,
     VALID_FUSE,
     VALID_MODEL_TIERS,
     VALID_REFLECT_TRIGGER,
@@ -37,9 +39,13 @@ from checks_core import (  # noqa: F401
     CLEANUP_STATES,
     KNOWREP_STATES,
     LEARNING_KINDS,
+    RETRIEVAL_SOURCE_CLASSES,
     THINKING_VERDICTS,
     THINKING_VETO_AXES,
     THINKING_NUOL_BAND,
+    PLAN_META_REQUIRED,
+    PLAN_STEP_REQUIRED,
+    LEGACY_EXEMPT_ITEM_NAMES,
     _BARE_CELL,
     _DECL_BEGIN,
     _DECL_END,
@@ -50,6 +56,84 @@ from checks_core import (  # noqa: F401
     fail,
     ok,
 )
+
+#: `assets/contracts/plan-v1.json` 的枚举键 → `checks_core.py` 兼容常量名。
+#: 契约与常量的同源关系由此映射比对（任一侧漂移即 FAIL）；新增枚举必须同时登记此处。
+CONTRACT_ENUM_CONSTANTS = {
+    "status": "VALID_STATUS",
+    "fuse": "VALID_FUSE",
+    "capability": "VALID_CAPABILITY",
+    "trigger": "VALID_TRIGGER",
+    "model_tiers": "VALID_MODEL_TIERS",
+    "reflect_trigger": "VALID_REFLECT_TRIGGER",
+    "termination": "VALID_TERMINATION",
+    "category": "VALID_CATEGORY",
+    "commit_types": "VALID_COMMIT_TYPES",
+    "trace_outcomes": "VALID_TRACE_OUTCOMES",
+    "homework_modes": "HOMEWORK_MODES",
+    "learning_kinds": "LEARNING_KINDS",
+    "retrieval_source_classes": "RETRIEVAL_SOURCE_CLASSES",
+    "cleanup_states": "CLEANUP_STATES",
+    "knowrep_states": "KNOWREP_STATES",
+    "thinking_verdicts": "THINKING_VERDICTS",
+    "thinking_veto_axes": "THINKING_VETO_AXES",
+    "humanize_verdicts": "HUMANIZE_VERDICTS",
+}
+
+
+def _check_contract_rules(skill_dir: Path) -> None:
+    """契约同源（v4.52.0 / P1-2）：`assets/contracts/plan-v1.json` ↔ 代码常量 ↔ 文档镜像。
+
+    ⚠️ 不是新判据生态：本项只把「同一物理量」的**机器规则表**纳入已有守卫链。
+    文档侧仍由 `_check_parity` 比对（docs ↔ 代码常量），本项补 contract ↔ 代码常量，
+    传递得 contract ↔ docs；任一侧漂移即 FAIL（读不到契约同样 FAIL，不静默降级）。
+    """
+    try:
+        data = load_contract("plan-v1.json")
+    except ContractError as exc:
+        fail("口径守卫：计划契约", str(exc))
+        return
+
+    problems: list[str] = []
+    if data.get("protocol") != "aiwf-plan-contract/1" or data.get("version") != 1:
+        problems.append(f"protocol/version={data.get('protocol')}/{data.get('version')}")
+    if list(data.get("meta_required") or []) != list(PLAN_META_REQUIRED):
+        problems.append(f"meta_required={data.get('meta_required')!r} ≠ {PLAN_META_REQUIRED!r}")
+    if list(data.get("step_required") or []) != list(PLAN_STEP_REQUIRED):
+        problems.append(f"step_required={data.get('step_required')!r} ≠ {PLAN_STEP_REQUIRED!r}")
+
+    enums = data.get("enums") or {}
+    if not isinstance(enums, dict):
+        problems.append("enums 须为对象")
+        enums = {}
+    # 双向：契约枚举键与映射表必须一一对应（漏映射 = 契约新增枚举却没纳入守卫）
+    if set(enums) != set(CONTRACT_ENUM_CONSTANTS):
+        problems.append("枚举键集不一致：契约多 %s / 映射多 %s" % (
+            sorted(set(enums) - set(CONTRACT_ENUM_CONSTANTS)) or "-",
+            sorted(set(CONTRACT_ENUM_CONSTANTS) - set(enums)) or "-"))
+    mod = sys.modules.get(__name__)
+    for key, const_name in CONTRACT_ENUM_CONSTANTS.items():
+        if key not in enums:
+            continue
+        want = set(getattr(mod, const_name, ()) or ())
+        got = set(enums.get(key) or [])
+        if not want:
+            problems.append(f"{key} 对应常量 {const_name} 缺失或为空")
+        elif got != want:
+            problems.append(f"{key}: 契约 {sorted(got)} ≠ {const_name} {sorted(want)}")
+
+    l2 = set((data.get("layered_required") or {}).get("L2") or [])
+    code_l2 = set(LEGACY_EXEMPT_ITEM_NAMES)
+    if l2 != code_l2:
+        problems.append("L2 必填字段集不一致：契约多 %s / 代码多 %s" % (
+            sorted(l2 - code_l2) or "-", sorted(code_l2 - l2) or "-"))
+
+    if problems:
+        fail("口径守卫：计划契约（contract ↔ code）", "；".join(problems[:4]))
+    else:
+        ok("口径守卫：计划契约（contract ↔ code）",
+           f"enums {len(enums)} 组 + meta/step 必填 + L2 {len(l2)} 字段均与代码常量一致")
+
 
 def _p_tiers(text: str) -> set:
     """routing-guide.md 档位表首列：`| **strong** | …`。"""

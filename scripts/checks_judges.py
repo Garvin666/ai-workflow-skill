@@ -170,6 +170,15 @@ from checks_core import (  # noqa: F401
     warn,
 )
 
+# v4.53.0 / 架构评估 P1-3：判据分层迁移 —— 诊断收集器 / 内容工具子进程适配 /
+#   缺省豁免与入口判定 / 检查点 / loop 的纯实现（本文件保留同名兼容包装并转发诊断）。
+from aiwf.contracts.diagnostics import Diagnostic  # noqa: F401
+from aiwf.adapters import tools as _atools  # noqa: E402
+from aiwf.validation import absent as _vabsent  # noqa: E402
+from aiwf.validation import checkpoint as _vcheckpoint  # noqa: E402
+from aiwf.validation import entry as _ventry  # noqa: E402
+from aiwf.validation import loop as _vloop  # noqa: E402
+
 # ---------------------------------------------------------------------------
 # v4.13.0：整段缺省的分档出口（降噪 + 报覆盖率）
 # v4.14.0：口径变硬 —— L2/层级不明 ⇒ 整段缺省**直接 FAIL**（用户拍板）；L1 ⇒ 仍汇成一条 SKIP
@@ -178,13 +187,11 @@ ABSENT = {}   # {检查项: 说明} —— 各 _check_* 在「整段缺省」分
 
 
 def _tier_is_l1(meta):
-    """本计划是否**已显式声明**为 L1。
+    """本计划是否**已显式声明**为 L1（委托 `aiwf.validation.absent.tier_is_l1`）。
 
-    ⚠️ 缺层级信息 ⇒ False（**按 L2 处理**）：v4.14.0 起 L2 的整段缺省**直接 FAIL**，
-       故「层级不明」= 从严（宁可多判红，也不静默放行 —— fail-open 的反面）。
-       这里没有"猜它是轻任务于是静音"这条路。
+    ⚠️ 缺层级信息 ⇒ False（**按 L2 处理**）：v4.14.0 起 L2 的整段缺省**直接 FAIL**。
     """
-    return str((meta or {}).get("任务层级", "") or "").strip().upper() == "L1"
+    return _vabsent.tier_is_l1(meta)
 
 
 # ---------------------------------------------------------------------------
@@ -208,6 +215,20 @@ _LEGACY_CACHE: dict = {}
 #   ⚠️ 显式入参仍优先于上下文（夹具可直接调 `_absent` 做纯函数级对照）。
 _EXEMPT_CTX: dict = {}
 
+# v4.51.4 / 架构评估 P1-1：校验阶段上下文（`final` 默认保留完整要求；`pre-clean` 仅豁免
+#   「尚未产生的 `meta.清理` 登记缺省」这一项，其余判据照常执行）。
+#   清理器的 T3 门禁此前靠「同目录生成临时 plan 副本补入 `清理: {状态: 未完成}` 再跑一次」
+#   绕开循环依赖 —— 本上下文字段让该豁免成为显式阶段语义，取消临时副本与对人读文本的解析。
+_CLEANUP_PHASE = "final"
+VALID_PLAN_PHASES = ("final", "pre-clean")
+
+
+def set_cleanup_phase(phase: str) -> None:
+    """设置本次 `check_plan` 的校验阶段（`check_plan` 入口调用；缺省 `final`）。"""
+    global _CLEANUP_PHASE
+    p = str(phase or "final").strip()
+    _CLEANUP_PHASE = p if p in VALID_PLAN_PHASES else "final"
+
 
 def set_exempt_context(task_name, steps):
     """设置本次 check_plan 的豁免上下文（`check_plan` 入口调用，与 `reset_absent` 并列）。"""
@@ -216,37 +237,38 @@ def set_exempt_context(task_name, steps):
     _EXEMPT_CTX["steps"] = steps or []
 
 
-def _legacy_ledger():
-    """读存量豁免台账（`scripts/legacy_exemptions.json`），返回 {任务名: {字段集, 依据}}。
+_ABSENT_RULES = _vabsent.AbsentRules(
+    legacy_exempt_item_names=LEGACY_EXEMPT_ITEM_NAMES,
+    legacy_exempt_list_key=LEGACY_EXEMPT_LIST_KEY,
+    legacy_exempt_fields_key=LEGACY_EXEMPT_FIELDS_KEY,
+    legacy_exempt_basis_key=LEGACY_EXEMPT_BASIS_KEY,
+    legacy_exempt_date_key=LEGACY_EXEMPT_DATE_KEY,
+    field_exempt_key=FIELD_EXEMPT_KEY,
+    field_exempt_verdict=FIELD_EXEMPT_VERDICT,
+    field_exempt_basis_key=FIELD_EXEMPT_BASIS_KEY,
+    field_exemptable=FIELD_EXEMPTABLE,
+    entry_key=ENTRY_KEY,
+    humanize_key=HUMANIZE_KEY,
+    homework_key=HOMEWORK_KEY,
+    retrieval_key=RETRIEVAL_KEY,
+)
 
-    ⚠️ **台账读不到时必须 fail-closed**（返回空 dict ⇒ 全部维持 FAIL），**不得**因
-       「文件缺失/JSON 坏了」而静默放行 —— 那正是「fail-open 取数面」的典型形态：
-       判据看起来还在跑，实际已失效。
-    ⚠️ 单条登记**四键不全 ⇒ 该条作废**（不放行）：台账不得成为「能往里塞任何任务」的万能豁免袋。
+_DIAG_FORWARD = {"OK": ok, "FAIL": fail, "SKIP": skip, "WARN": warn}
+
+
+def _forward(diags) -> None:
+    """把判据返回的诊断列表按原顺序转发回 `checks_core` 结果列表（v4.53.0 / P1-3）。"""
+    for d in diags:
+        _DIAG_FORWARD[d.status](d.item, d.note)
+
+
+def _legacy_ledger():
+    """读存量豁免台账（委托 `aiwf.validation.absent.legacy_ledger`；缓存仍在模块级 `_LEGACY_CACHE`）。
+
+    ⚠️ 台账读不到时 fail-closed（返回空 dict ⇒ 全部维持 FAIL）；单条登记四键不全即作废。
     """
-    key = "ledger"
-    if key in _LEGACY_CACHE:
-        return _LEGACY_CACHE[key]
-    out: dict = {}
-    path = Path(__file__).resolve().parent / LEGACY_EXEMPT_FILE
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        entries = data.get("登记") or []
-    except Exception:              # noqa: BLE001 —— 读不到就当没有台账（fail-closed）
-        entries = []
-    for e in entries:
-        if not isinstance(e, dict):
-            continue
-        task = str(e.get(LEGACY_EXEMPT_LIST_KEY, "") or "").strip()
-        fields = e.get(LEGACY_EXEMPT_FIELDS_KEY) or []
-        basis = str(e.get(LEGACY_EXEMPT_BASIS_KEY, "") or "").strip()
-        when = str(e.get(LEGACY_EXEMPT_DATE_KEY, "") or "").strip()
-        # 四键齐全才生效（缺依据/缺日期的登记不予放行 —— 防止台账被随手一填就开闸）
-        if not (task and basis and when) or not isinstance(fields, list) or not fields:
-            continue
-        out[task] = {str(f).strip() for f in fields if str(f).strip()}
-    _LEGACY_CACHE[key] = out
-    return out
+    return _vabsent.legacy_ledger(Path(__file__).resolve().parent, LEGACY_EXEMPT_FILE,
+                                  _ABSENT_RULES, _LEGACY_CACHE)
 
 
 def reset_exempt_caches():
@@ -255,184 +277,52 @@ def reset_exempt_caches():
 
 
 def _stock_exempt(item, meta, task_name):
-    """存量台账豁免：命中 ⇒ **产出一条带字段名的独立 SKIP**；未命中 ⇒ False（走后续分档）。
-
-    语义 =「**需要但历史上没做**」（方案 §2.3 口径 C）—— 与 L1「本来就不需要」性质不同，
-    故**不合并、不汇进 `flush_absent`**。
-    """
-    if _tier_is_l1(meta):
-        return False                      # L1 走它自己的通道，两条出口不重叠
-    fields = _legacy_ledger().get(str(task_name or "").strip())
-    if not fields:
+    """存量台账豁免（委托 `aiwf.validation.absent.stock_exempt`；命中 ⇒ 转发一条独立 SKIP）。"""
+    d = _vabsent.stock_exempt(item, meta, task_name, _legacy_ledger(), _ABSENT_RULES)
+    if d is None:
         return False
-    sem = _item_to_semantic(item)
-    if sem not in fields:
-        return False
-    item_name = LEGACY_EXEMPT_ITEM_NAMES.get(sem, item)
-    skip(f"{item_name}（存量豁免）",
-         "本计划已登记为**存量欠账**（v4.21.0 存量豁免台账）：该字段在 v4.14.0 之前交付时未落盘，"
-         "**补齐等于编造当时的判断**，故不追认。这是「需要但历史上没做」，"
-         "**不是「本来就不需要」**（后者是 L1 出口），二者不得合并。"
-         "依据与登记时间见 scripts/legacy_exemptions.json")
+    _forward([d])
     return True
 
 
 def _item_to_semantic(item):
-    """`_absent` 的 item 名 → 语义键。**刻意不用前缀匹配**（文风判定的 item 名无 `meta.` 前缀）。"""
-    for sem, name in LEGACY_EXEMPT_ITEM_NAMES.items():
-        if name == item:
-            return sem
-    return item
+    """`_absent` 的 item 名 → 语义键（委托 `aiwf.validation.absent.item_to_semantic`）。"""
+    return _vabsent.item_to_semantic(item, _ABSENT_RULES)
 
 
 def _decl_matches_evidence(sem, decl, meta, steps):
-    """声明「本任务该字段不适用」是否**与客观条件一致**（护栏 G1/G4 的实现点）。
-
-    ⚠️ **本函数是这套设计的成败点**：`_field_exempt` 的前置由执行者自己写，
-       若只认自述串，它就是「声明一句即永久免判」的**自证回路**（方案 §5.6 承认的风险）。
-       故必须把声明**降格**为「必须与已落盘且已校验的字段一致」。
-
-    返回 `(是否一致, 不一致时的说明)`。**查不到客观依据 ⇒ 一律判不一致（fail-closed）**，
-    这是 `FIELD_EXEMPT_BLOCKED` 存在的全部理由。
-    """
-    cat = str(((meta or {}).get(ENTRY_KEY) or {}).get("category", "") or "").strip()
-    entry = (meta or {}).get(ENTRY_KEY)
-    if not isinstance(entry, dict) or not cat:
-        return False, "`入口判定` 未落盘或无 `category` —— **客观依据不可得⇒ 不接受声明豁免**（fail-closed）"
-
-    if sem == HUMANIZE_KEY:
-        # 文风判据的适用面 = 面向人阅读的散文正文；code/chat 不涉散文 ⇒ 客观条件要求「不适用」
-        if cat in ("code", "chat"):
-            return True, ""
-        return False, (f"`入口判定.category={cat}` 要求本任务判定文风（散文正文适用面）—— "
-                       f"声明「不适用」与客观条件矛盾")
-
-    if sem == HOMEWORK_KEY:
-        # 作业判定的适用面 = 有作业特征的任务；code/chat 不可能是作业
-        if cat in ("code", "chat"):
-            return True, ""
-        return False, (f"`入口判定.category={cat}` 不能排除作业特征（作业可能混在 content 里）—— "
-                       f"声明「不适用」无客观依据可核")
-
-    if sem == RETRIEVAL_KEY:
-        # 检索判定的适用面 = 本任务是否要做检索动作；判据只能读**已落盘**的 steps[].验证方式
-        sig = _retrieval_signal(steps)
-        if sig is None:
-            return False, "`steps[].验证方式` 未落盘 —— **客观依据不可得 ⇒ 不接受声明豁免**（fail-closed）"
-        if not sig:
-            return True, ""
-        return False, f"`steps[].验证方式` 含检索类信号（命中 {len(sig)} 条）—— 声明「不适用」与已落盘内容矛盾"
-
-    # 白名单外的字段走到这里：显式拒绝（不得静默放行）
-    return False, f"`{sem}` **不在可豁免白名单内**（本版仅 {len(FIELD_EXEMPTABLE)} 个字段开通道）—— 不接受声明豁免（fail-closed）"
+    """字段级豁免的客观依据核对（委托 `aiwf.validation.absent.decl_matches_evidence`）。"""
+    return _vabsent.decl_matches_evidence(sem, decl, meta, steps, _ABSENT_RULES)
 
 
 def _retrieval_signal(steps):
-    """从 `steps[].验证方式` 抽检索类信号；返回命中的步骤 id 列表，**无 steps 时返回 None**（不可得）。
-
-    ⚠️ 这是一道**启发式**判据（关键词命中），**会漏会误** —— 故它的作用是
-       「**逼执行者把话说出来**」，而不是「自动判定该不该检索」。声明与它冲突时从严判FAIL。
-    """
-    if not steps:
-        return None
-    kw = ("检索", "搜索", "联网", "上网", "查资料", "查找", "调研", "grep", "search", "web")
-    hit = []
-    for s in steps:
-        v = str(s.get("验证方式", "") or "").strip()
-        low = v.lower()
-        if v and any(k in low for k in kw):
-            hit.append(str(s.get("id", "?")))
-    return hit
+    """从 `steps[].验证方式` 抽检索类信号（委托 `aiwf.validation.absent.retrieval_signal`）。"""
+    return _vabsent.retrieval_signal(steps)
 
 
 def _field_exempt(item, meta, steps):
-    """字段级适用性豁免（方案 A 的核心）：命中 ⇒ **产出一条带字段名的独立 SKIP**。
+    """字段级适用性豁免（委托 `aiwf.validation.absent.field_exempt`；诊断转发回 core）。"""
+    handled, diags = _vabsent.field_exempt(item, meta, steps, _ABSENT_RULES)
+    _forward(diags)
+    return handled
 
-    ⚠️ 三条硬约束（见上方块注释）：必须产 SKIP / 必须校验客观依据 / 不得并入 flush_absent。
-    ⚠️ 与存量台账**性质不同、不可互换**：本条是「**本任务不需要**」（客观条件已核），
-       台账是「需要但历史上没做」。两者都产独立 SKIP，措辞可区分。
-    """
-    if _tier_is_l1(meta):
-        return False
-    decl_all = (meta or {}).get(FIELD_EXEMPT_KEY)
-    if not isinstance(decl_all, dict):
-        return False                      # 缺省 ⇒ 走现行 _absent 口径（向后兼容，老 plan 语义不变）
-    sem = _item_to_semantic(item)
-    if sem not in FIELD_EXEMPTABLE:
-        # 白名单外：即使声明了也不放行，但**要说清为什么**（否则等于静音的另一种形式）
-        if sem in decl_all:
-            fail(item, f"声明 `{FIELD_EXEMPT_KEY}.{sem}` =「{FIELD_EXEMPT_VERDICT}」—— "
-                       f"但 `{sem}` **不在可豁免白名单内**（本版仅 {'/'.join(FIELD_EXEMPTABLE)} 开通道）。"
-                       f"白名单外的字段无客观依据可核，接受声明即等于自证豁免。处置：走 `任务层级: L1`，"
-                       f"或照常落盘并填「不适用」")
-        return False
-    decl = decl_all.get(sem)
-    if decl is None:
-        return False
-    if not isinstance(decl, dict) or str(decl.get("verdict", "") or "").strip() != FIELD_EXEMPT_VERDICT:
-        fail(item, f"`{FIELD_EXEMPT_KEY}.{sem}` 结构非法 —— 须为 "
-                   f"{{verdict: {FIELD_EXEMPT_VERDICT}, {FIELD_EXEMPT_BASIS_KEY}: <依据>}}")
-        return False
-    basis = str(decl.get(FIELD_EXEMPT_BASIS_KEY, "") or "").strip()
-    if not basis:
-        # 护栏 G2：不写依据 ⇒ FAIL（防静音 —— 与「未检测 ≠ 通过」同源）
-        fail(item, f"声明 `{sem}` 不适用但**未写 `{FIELD_EXEMPT_BASIS_KEY}`** —— "
-                   f"「不适用」必须留痕，否则「本就无需记」与「懒得记」机器不可区分")
-        return False
-    ok_, why = _decl_matches_evidence(sem, decl, meta, steps)
-    if not ok_:
-        # 护栏 G4：矛盾路径必判 FAIL（堵死自证回路；这是本函数唯一可能被滥用的地方）
-        fail(item, f"声明 `{FIELD_EXEMPT_KEY}.{sem}` =「{FIELD_EXEMPT_VERDICT}」但**客观条件要求判定**"
-                   f"（护栏 G4）—— {why}。声明理由『{basis}』不成立。**不得豁免**")
-        return False
-    skip(f"{item}（字段不适用）",
-         f"本任务声明该字段不适用（v4.21.0 字段适用性矩阵）—— 客观依据已核：{why or '一致'}；"
-         f"声明依据『{basis}』。这是「**本任务不需要**」，**不是「没记」**；"
-         f"若客观条件变化（category 变了/ 新增了检索步骤）下次将判 FAIL")
-    return True
+
+def _route_absent_diags(item, note, meta, steps=None, task_name=""):
+    """整段缺省分档的**诊断列表**版本（新判据走它；旧 `_absent` 转发后返回 None）。"""
+    task = task_name or _EXEMPT_CTX.get("任务", "")
+    _steps = steps if steps is not None else _EXEMPT_CTX.get("steps") or []
+    return _vabsent.route_absent(item, note, meta, _steps, task,
+                                 ledger=_legacy_ledger(), rules=_ABSENT_RULES, pending=ABSENT)
 
 
 def _absent(item, note, meta, steps=None, task_name=""):
-    """整段缺省时的**分档出口**（v4.13.0 起统一写法；v4.14.0 起 L2 升 FAIL）。
+    """整段缺省时的**分档出口**（委托 `aiwf.validation.absent.route_absent`；v4.53.0 / P1-3）。
 
-    v4.14.0 口径（用户 2026-09-28 拍板「L2 一律升 FAIL」）：
-      · **已声明 L1** ⇒ 只登记，由 `flush_absent` 汇成**一条 SKIP**
-        —— L1 本就不跑这些判定，"不属本档的缺口"是明确结论，**不是沉默**（静音 ≠ 通过）；
-      · **L2 / 层级不明** ⇒ **逐条 FAIL**。
-
-    ⚠️ 与前版的区别（必须留痕，别当成"小改"）：v4.13.0 此处是 WARN，理由是
-    （a）不追认历史计划（实测 24 份活跃 L2 里 11 份缺 `meta.入口判定`）；
-    （b）避免 6–7 条同义 WARN 把真信号淹掉。用户已明确选择硬口径 ⇒ 本版按 FAIL 执行，
-    但**存量影响面必须实测并逐份列出**（不得含糊成"影响不大"），且 L1 出口保留。
-
-    ⚠️ **配套的契约变更（缺一不可）**：既然缺省即 FAIL，则这几项在 L2 **必须落盘**，
-    **含显式否定结论** —— `needs_tool=false` / `needs_retrieval=false` 也要**写下来**。
-    否则"合法结论"会被判成"缺口"，那是判据在造信号（与「无输入两态要分开」同源）。
-    契约见 references/method-judge.md §10 与 references/retrieval-judge.md §10。
-
-    ⚠️ 本项只判「**有没有落盘**」与「结构是否合法」，**不判判得对不对** ——
-    校准无机器 oracle，不因升 FAIL 就变成准确率门禁。
-
-    v4.21.0 起**新增两条前置豁免出口**（顺序刻意：先存量台账、再字段级适用性，
-    最后才回到 L1/L2 分档 —— 理由是两者都比「L1 全豁免」**更精确**，
-    应优先命中，否则「整任务豁免」会盖掉「字段级豁免」的可追溯性）：
-      1. `_stock_exempt`  存量台账命中 ⇒ 独立 SKIP（「需要但历史上没做」）
-      2. `_field_exempt`  字段适用性声明且客观依据一致 ⇒ 独立 SKIP（「本任务不需要」）
-    ⚠️ 两条出口**各自已产 SKIP**，`_absent` 在命中时**立即 return**，
-       **不再往下**登记 `ABSENT` —— 否则会出现「一条 SKIP + 一条聚合 SKIP」的重复计数
-       （MEMORY 纪律：只看净计数会掩盖两股相反流动）。
+    分档语义原样保留（v4.14.0 起 L2 / 层级不明直接 FAIL；L1 汇入 `ABSENT` 由 `flush_absent`
+    输出一条 SKIP；v4.21.0 两条前置豁免出口：存量台账、字段级适用性）。本函数为兼容包装：
+    转发诊断到 core 结果列表；新判据（entry）直接返回诊断列表由调用侧转发。
     """
-    # 出口 1：存量豁免台账（历史欠账，不追认）
-    if _stock_exempt(item, meta, task_name or _EXEMPT_CTX.get("任务", "")):
-        return
-    # 出口 2：字段级适用性（客观依据已核才放行；矛盾路径已在函数内判 FAIL）
-    _steps = steps if steps is not None else _EXEMPT_CTX.get("steps") or []
-    if _field_exempt(item, meta, _steps):
-        return
-    if _tier_is_l1(meta):
-        ABSENT[item] = note
-    else:
-        fail(item, note)
+    _forward(_route_absent_diags(item, note, meta, steps, task_name))
 
 
 def reset_absent():
@@ -705,30 +595,12 @@ def _aesthetic_css_deliverables(steps: list, base: Path) -> list[Path]:
 
 def _aesthetic_invoke(tool: Path, rubric: Path, css: Path, product: str, geom: Path | None = None,
                       scale_from: list | None = None):
-    """实跑校验器，返回 `(exit, payload_or_None, raw)`。**fail-closed**：任何异常都不当作通过。
+    """实跑校验器，返回 `(exit, payload_or_None, raw)`（v4.53.0 委托 `aiwf.adapters.tools`）。
 
-    `geom`（v1.2.1 / P3）为可选的渲染色 JSON；不带时 R1-R3 一律 SKIP —— 那是「未检测」，
-    不是「通过」。调用方须把这一层**如实报出来**（见 `_check_aesthetic` 的渲染层注记）。
-
-    `scale_from`（v1.5.0）为**声明刻度源** CSS 列表；不带时 G12/G13 一律 SKIP ——
-    同样是「未检测」，由「刻度层注记」如实报出（与渲染层注记同构）。
+    **fail-closed**：任何异常都不当作通过（payload=None 由判据侧如实报 SKIP / FAIL）。
+    `geom` / `scale_from` 缺省时不传对应参数 —— R1-R3 / G12-G13 由 `_check_aesthetic` 报未检测。
     """
-    cmd = [sys.executable, str(tool), "--rubric", str(rubric), "--css", str(css),
-           "--product", product, "--json"]
-    if geom is not None:
-        cmd += ["--geom", str(geom)]
-    for _s in scale_from or []:
-        cmd += ["--scale-from", str(_s)]
-    try:
-        p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
-                           errors="replace", timeout=120)
-    except (OSError, subprocess.SubprocessError) as exc:
-        return 127, None, f"{type(exc).__name__}: {exc}"
-    raw = (p.stdout or "") + (p.stderr or "")
-    try:
-        return p.returncode, json.loads(p.stdout), raw
-    except (ValueError, TypeError):
-        return p.returncode, None, raw
+    return _atools.aesthetic_invoke(tool, rubric, css, product, geom=geom, scale_from=scale_from)
 
 
 def _check_aesthetic(meta: dict, steps: list | None = None, base: Path | None = None) -> None:
@@ -1019,29 +891,11 @@ def _check_aesthetic(meta: dict, steps: list | None = None, base: Path | None = 
 
 def _humanize_invoke(tool: Path, rubric: Path, text: Path | None = None,
                      gate: bool = False, diff: tuple | None = None):
-    """实跑去 AI 味校验器，返回 `(exit, payload_or_None, raw)`。**fail-closed**：任何异常都不当作通过。
+    """实跑去 AI 味校验器，返回 `(exit, payload_or_None, raw)`（v4.53.0 委托 `aiwf.adapters.tools`）。
 
-    `diff=(before, after)` 时跑 `--diff-fidelity`（保真比对）；否则跑 `--text <产物> --gate`（FAIL 即 exit 1）。
-    两者都带 `--json`，便于调用侧读结构化结果而**不解析人读文本**（解析展示串是"读数从被截断的字符串反解"
-    那类事故的温床）。
+    **fail-closed**：任何异常都不当作通过；`diff=(before, after)` 时走 `--diff-fidelity`。
     """
-    cmd = [sys.executable, str(tool)]
-    if diff is not None:
-        cmd += ["--diff-fidelity", str(diff[0]), str(diff[1]), "--json"]
-    else:
-        cmd += ["--text", str(text), "--rubric", str(rubric), "--json"]
-        if gate:
-            cmd += ["--gate"]
-    try:
-        p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
-                           errors="replace", timeout=120)
-    except (OSError, subprocess.SubprocessError) as exc:
-        return 127, None, f"{type(exc).__name__}: {exc}"
-    raw = (p.stdout or "") + (p.stderr or "")
-    try:
-        return p.returncode, json.loads(p.stdout), raw
-    except (ValueError, TypeError):
-        return p.returncode, None, raw
+    return _atools.humanize_invoke(tool, rubric, text=text, gate=gate, diff=diff)
 
 
 def _check_humanize(meta: dict, steps: list | None = None, base: Path | None = None) -> None:
@@ -1382,8 +1236,12 @@ def _check_category_decl(skill_dir: Path) -> None:
 def _check_cleanup(meta: dict, plan_path: Path | None = None) -> None:
     """v4.10.0：meta.清理 —— 任务产物清理登记（阶段 6 第 7 条 / 检查项 23）。
 
-    与 `_check_entry_verdict` / `_check_aesthetic` 同源口径：
-      * 整段缺省 → **WARN**（向后兼容旧 plan，**不追认历史计划** —— 不拿新判据改写旧证据）
+    与 `_check_entry_verdict` / `_check_aesthetic` 的**实际执行口径**对齐（⚠️ 2026-12-15 更正
+    旧 docstring 的过时描述：它写「整段缺省 → WARN」，而 v4.14.0 起代码早已是 L2 缺省 FAIL，
+    这正是架构评估 P1「文档/注释与运行代码分叉」的实例）：
+      * 整段缺省 → L1 汇成一条 SKIP；**L2 / 未声明层级 → FAIL**（v4.14.0 起）；
+        例外：`--phase pre-clean` 阶段允许缺省（清理登记由本次清理产出，见 `_CLEANUP_PHASE`），
+        若已填写仍照常校验合法性
       * 非映射 / 缺必填项 / `状态` 越界 / 计数项为负或非整数 → **FAIL**
       * 登记了 `清单` 却解析不到文件 → **FAIL**（"登记了就必须到位"，同 `_check_aesthetic`
         的渲染色口径：声明了就不能静默退回"未检测"）
@@ -1394,6 +1252,11 @@ def _check_cleanup(meta: dict, plan_path: Path | None = None) -> None:
     """
     v = meta.get(CLEANUP_KEY, None)
     if not v:
+        if _CLEANUP_PHASE == "pre-clean":
+            skip("meta.清理",
+                 "pre-clean 阶段：清理登记由本次清理产出，允许尚未填写（不视为缺口）；"
+                 "清理完成后由执行者回填，`--phase final` 仍按 L2 必填校验")
+            return
         _absent("meta.清理",
                 "未记录 —— 阶段 6 第 7 条（任务产物清理）本应产出。"
                 "**L2 必填**：v4.14.0 起整段缺省**直接判 FAIL**（不再 WARN）。本项只判「有没有落盘」，**不"
@@ -1579,113 +1442,18 @@ def _check_model_tiers(steps: list) -> None:
     else:
         ok("模型档位合法", f"{len(seen)} 步已标注，取值均在 enum 内" if seen else "步骤均未标注（字段可选）")
 
-CHECKPOINT_KEYS = ("时间", "产物", "可续跑")
-CHECKPOINT_FP = re.compile(r"^(?:sha256:)?(?:[0-9a-f]{16}|[0-9a-f]{64})$")
-CHECKPOINT_TIME = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$")
+#: 兼容导出：检查点常量已迁入 `aiwf.validation.checkpoint`（单一事实源）。
+CHECKPOINT_KEYS = _vcheckpoint.CHECKPOINT_KEYS
+CHECKPOINT_FP = _vcheckpoint.CHECKPOINT_FP
+CHECKPOINT_TIME = _vcheckpoint.CHECKPOINT_TIME
 
 
 def _check_checkpoint(steps: list, base: Path) -> None:
-    """P2：`输入指纹` / `检查点` —— 断点续跑的登记面。**可选字段，填了就不能糊弄**。
+    """检查点判据（v4.53.0 迁至 `aiwf.validation.checkpoint.check_checkpoint`；本函数为兼容包装）。
 
-    口径沿用 `_check_model_tiers` / `_check_cleanup`：不强制写（旧 plan 一律合法，只 SKIP），
-    但一旦写了：
-      · `输入指纹` 须为 16 位或 64 位小写 hex（可带 `sha256:` 前缀）—— 其它写法多半是手抄错；
-      · `检查点` 须含 `时间`(YYYY-MM-DD HH:mm) / `产物`(列表，每项 路径+sha256+字节) / `可续跑`(bool)；
-      · 只写指纹不写检查点 → FAIL（指纹离开检查点没有任何用处，等于写了个装饰品）。
-
-    三条**只 WARN** 的情形（机器看得出可疑，但无权替人拍板）：
-      · `可续跑: true` 却 `产物: []` —— 没有产物快照的"续跑点"约等于没有断点；
-      · `输入指纹` 与**现算**值不一致 —— 输入已改，续跑前必须重跑该步（这不是格式错，是事实变了）；
-      · 产物 sha256 与实际文件不符 —— 交付物被改过，该检查点已过期。
-
-    ⚠️ 漂移只 WARN 而不 FAIL 是刻意的：改输入再重跑是**合法**动作，判 FAIL 等于禁止改需求。
-    判据只负责把「你现在续跑会拿到一个因果断裂的结果」这句话说出来。
-    ⚠️ 复算口径与 `cmd_checkpoint` **共用同一份实现**（`_step_input_paths` / `_sha256_file`）——
-    两处各写一份，就会出现"工具算的指纹判据不认"的假 FAIL。
+    判据返回诊断列表，由 `_forward` 按原顺序转发回 `checks_core`（行为/文案/分级不变）。
     """
-    bad: list[str] = []
-    stale: list[str] = []
-    seen: list[str] = []
-
-    for i, s in enumerate(steps, 1):
-        if not isinstance(s, dict):
-            continue
-        sid = s.get("id", i)
-        fp = str(s.get("输入指纹", "") or "").strip()
-        ck = s.get("检查点")
-        has_ck = ck not in (None, "", {}, [])
-        if not fp and not has_ck:
-            continue
-        seen.append(str(sid))
-
-        if fp and not CHECKPOINT_FP.match(fp):
-            bad.append(f"步骤 {sid} 输入指纹=`{fp[:20]}`（须 16 或 64 位小写 hex，可带 sha256: 前缀）")
-        if fp and not has_ck:
-            bad.append(f"步骤 {sid} 只有输入指纹、没有检查点（指纹离开检查点只是装饰）")
-
-        if has_ck:
-            if not isinstance(ck, dict):
-                bad.append(f"步骤 {sid} 检查点应为映射，实际 {type(ck).__name__}")
-                continue
-            miss = [k for k in CHECKPOINT_KEYS if k not in ck]
-            if miss:
-                bad.append(f"步骤 {sid} 检查点缺 { '、'.join(miss) }")
-            t = str(ck.get("时间", "") or "").strip()
-            if t and not CHECKPOINT_TIME.match(t):
-                bad.append(f"步骤 {sid} 检查点.时间=`{t[:20]}`（须 YYYY-MM-DD HH:mm）")
-            rr = ck.get("可续跑")
-            if "可续跑" in ck and not isinstance(rr, bool):
-                bad.append(f"步骤 {sid} 检查点.可续跑 须为 true/false，实际 {rr!r}")
-            arts = ck.get("产物")
-            if not isinstance(arts, list):
-                bad.append(f"步骤 {sid} 检查点.产物 须为列表")
-            else:
-                for k, a in enumerate(arts, 1):
-                    if not isinstance(a, dict):
-                        bad.append(f"步骤 {sid} 检查点.产物[{k}] 须为映射（路径/sha256/字节）")
-                        continue
-                    miss_a = [x for x in ("路径", "sha256", "字节") if x not in a]
-                    if miss_a:
-                        bad.append(f"步骤 {sid} 检查点.产物[{k}] 缺 { '、'.join(miss_a) }")
-                        continue
-                    if not re.fullmatch(r"[0-9a-f]{64}", str(a.get("sha256", ""))):
-                        bad.append(f"步骤 {sid} 检查点.产物[{k}] sha256 非 64 位小写 hex")
-                    p = Path(str(a.get("路径", "")).strip())
-                    if not p.is_absolute():
-                        p = base / p
-                    try:
-                        if p.is_file():
-                            if _sha256_file(p) != str(a.get("sha256", "")):
-                                stale.append(f"步骤 {sid} 产物 `{a.get('路径')}` 已与检查点记录不同（文件被改过）")
-                        else:
-                            stale.append(f"步骤 {sid} 产物 `{a.get('路径')}` 已不存在于磁盘")
-                    except OSError:
-                        stale.append(f"步骤 {sid} 产物 `{a.get('路径')}` 读不到（权限/占用）")
-                if rr is True and not arts:
-                    stale.append(f"步骤 {sid} 声明可续跑但产物为空 —— 没有快照的续跑点约等于没有断点")
-
-        # ---- 输入指纹漂移（现算 vs 登记）
-        if fp and CHECKPOINT_FP.match(fp):
-            paths = _step_input_paths(s, base)
-            if paths:
-                src = "\n".join(f"{p.as_posix()}:{_sha256_file(p)}"
-                                for p in sorted(paths, key=lambda x: x.as_posix()))
-                now = hashlib.sha256(src.encode("utf-8")).hexdigest()
-                want = fp.split(":", 1)[-1]
-                if not now.startswith(want[:16]):
-                    stale.append(f"步骤 {sid} 输入已变（登记 {want[:16]} / 现算 {now[:16]}）—— 续跑前须重跑该步")
-
-    if not seen:
-        skip("检查点/输入指纹", "全部步骤未登记（字段可选；用 `checks.py checkpoint` 落一个）")
-        return
-    if bad:
-        fail("检查点结构合法", "；".join(bad))
-    else:
-        ok("检查点结构合法", f"{len(seen)} 步已登记：{ '、'.join(seen) }")
-    if stale:
-        warn("检查点时效", "；".join(stale) + " —— 这是事实变化，不是格式错：重跑该步或重落检查点")
-    else:
-        ok("检查点时效", "已登记检查点的产物与输入均与磁盘一致")
+    _forward(_vcheckpoint.check_checkpoint(steps, base))
 
 
 def _check_irreversible(meta: dict, steps: list) -> None:
@@ -1754,77 +1522,32 @@ def _check_user_release(meta: dict) -> None:
         ok("meta.用户放行", f"登记 {len(items)} 项（**留痕，非门禁**）")
 
 def _check_entry_verdict(meta: dict) -> None:
-    """v4.2.0：meta.入口判定 —— **可选字段，填了就必须合法**。
+    """v4.2.0：meta.入口判定 —— **可选字段，填了就必须合法**（v4.53.0 迁至 `aiwf.validation.entry`）。
 
-    口径与 `_check_user_release` / `_check_reflection_retry` 同源：
-      * 整段缺省 → **WARN**（向后兼容旧 plan，**不追认历史计划** ——
-        不拿新判据改写旧证据）
+    口径与 `_check_user_release` / `_check_reflection_retry` 同源（v4.14.0 起缺省判据）：
+      * 整段缺省 → **FAIL**（L2 / 层级不明；显式 `任务层级: L1` 时汇成一条 SKIP；
+        存量豁免台账与字段级适用性见 `references/data-model.md` §2.3）
       * 非映射 / 缺必填项 / 取值越界 → **FAIL**
 
     ⚠️ **它不是门禁**：`confidence` 由模型自填，**校准无法被机器证明**。
-    本函数只做"结构合法"这一层；"类别选对了没"不在此判据射程内
-    （类型合法 ≠ 判断正确）。依据与原文见 references/self-judge.md §10。
+    本函数只做"结构合法"这一层；"类别选对了没"不在此判据射程内（类型合法 ≠ 判断正确）。
     """
-    v = meta.get(ENTRY_KEY, None)
-    if not v:
-        _absent("meta.入口判定",
-                "未记录 —— 阶段 0 第 1 步（self-judge）本应产出。"
-                "**L2 必填**：v4.14.0 起整段缺省**直接判 FAIL**（不再 WARN）。本项只判「有没有落盘」，**不"
-                "判判得对不对**（校准无机器 oracle）。若本计划确属 L1，请显式写 `meta.任务层级: L1` —— 那样只"
-                "汇成一条 SKIP，不判缺口。", meta)
-        return
-    if not isinstance(v, dict):
-        fail("meta.入口判定 合法", f"应为映射，实际 {type(v).__name__}")
-        return
-    bad = []
-    for k in ENTRY_REQUIRED:
-        if k not in v or (not isinstance(v[k], (int, float, bool)) and not v[k]):
-            bad.append(f"缺『{k}』或为空")
-    cat = str(v.get("category", "") or "").strip()
-    if cat and cat not in VALID_CATEGORY:
-        bad.append(f"category=『{cat}』（只允许 {'/'.join(VALID_CATEGORY)}）")
-    conf = v.get("confidence", None)
-    if conf is not None:
-        if isinstance(conf, bool) or not isinstance(conf, (int, float)):
-            bad.append(f"confidence={conf!r}（须为 0–1 的数）")
-        elif not 0.0 <= float(conf) <= 1.0:
-            bad.append(f"confidence={conf!r}（越界，须在 0–1）")
-    amb = v.get("ambiguity", None)
-    if amb is not None and not isinstance(amb, bool):
-        bad.append(f"ambiguity={amb!r}（须为 bool）")
-    dist = v.get("distribution", None)
-    if isinstance(dist, dict):
-        if set(dist) != set(VALID_CATEGORY):
-            bad.append(f"distribution 键={sorted(dist)}（须恰为 {sorted(VALID_CATEGORY)}）")
-        else:
-            nums = [float(x) for x in dist.values()
-                    if isinstance(x, (int, float)) and not isinstance(x, bool)]
-            if len(nums) != len(VALID_CATEGORY):
-                bad.append("distribution 含非数值项")
-            elif abs(sum(nums) - 1.0) > 1e-6:
-                bad.append(f"distribution 之和={sum(nums):.4f}（须为 1）")
-    elif dist is not None:
-        bad.append(f"distribution 应为映射，实际 {type(dist).__name__}")
-    dims = v.get("dimensions", None)
-    if isinstance(dims, dict):
-        miss_d = [d for d in ENTRY_DIMS if d not in dims]
-        if miss_d:
-            bad.append(f"dimensions 缺 {'/'.join(miss_d)}")
-    elif dims is not None:
-        bad.append(f"dimensions 应为映射，实际 {type(dims).__name__}")
-    sec = v.get("secondary", None)
-    if sec not in (None, "") and str(sec).strip() not in VALID_CATEGORY:
-        bad.append(f"secondary=『{sec}』（留空或在 {'/'.join(VALID_CATEGORY)} 内）")
-    if bad:
-        fail("meta.入口判定 合法", "；".join(bad[:3]))
-    else:
-        ok("meta.入口判定 合法", f"category={cat}（**留痕，非门禁**；结构合法不代表判对）")
+    diags = _ventry.check_entry_verdict(
+        meta,
+        route=lambda item, note, meta_, steps_: _route_absent_diags(item, note, meta_, steps_),
+        entry_key=ENTRY_KEY,
+        entry_required=ENTRY_REQUIRED,
+        valid_category=VALID_CATEGORY,
+        entry_dims=ENTRY_DIMS,
+    )
+    _forward(diags)
+
 
 def _check_method_select(meta: dict) -> None:
     """v4.4.0：meta.方法选用 —— **可选字段，填了就必须合法**。
 
-    与 `_check_entry_verdict` 同源口径：整段缺省/空列表 → WARN（向后兼容旧 plan，
-    不追认历史计划）；应为**列表（每步一条判定）**，非列表/缺必填项/取值越界 → FAIL。
+    与 `_check_entry_verdict` 同源口径：整段缺省/空列表 → **FAIL**（L2 / 层级不明，v4.14.0 起；
+    显式 `任务层级: L1` 时汇成一条 SKIP）；应为**列表（每步一条判定）**，非列表/缺必填项/取值越界 → FAIL。
     ⚠️ **它不是门禁**：`confidence` 由模型自填，校准无法机器强制；
     "选了工具"≠"工具对"（类型合法 ≠ 判断正确）。契约见 references/method-judge.md §10。
     """
@@ -1931,9 +1654,9 @@ def _check_method_select_sample(meta: dict) -> None:
 def _check_retrieval_verdict(meta: dict) -> None:
     """v4.5.0：meta.检索判定 —— **可选字段，填了就必须合法**。
 
-    与 `_check_entry_verdict` / `_check_method_select` 同源口径：整段缺省 / 空列表 → **WARN**
-    （向后兼容旧 plan，**不追认历史计划**）；应为**列表（每次检索一条）**，非列表 / 缺必填项 /
-    取值越界 → **FAIL**。
+    与 `_check_entry_verdict` / `_check_method_select` 同源口径：整段缺省 / 空列表 → **FAIL**
+    （L2 / 层级不明，v4.14.0 起；显式 `任务层级: L1` 时汇成一条 SKIP）；应为**列表（每次检索一条）**，
+    非列表 / 缺必填项 / 取值越界 → **FAIL**。
 
     ⚠️ **它不是门禁**：`confidence` 由模型自填，校准无法机器强制；**「未检索」与「不存在」的
     区分同样无法机器强制** —— 机器只能校验字段结构，不能校验那句"没有"背后是否真查过。
@@ -2042,8 +1765,8 @@ def _check_retrieval_sample(meta: dict) -> None:
 def _check_homework_verdict(meta: dict) -> None:
     """v4.7.0：meta.作业判定 —— **可选字段，填了就必须合法**（homework-judge 的产出）。
 
-    口径与 `_check_entry_verdict` 同源：整段缺省 → **WARN**（向后兼容旧 plan，
-    **不追认历史计划**）；非映射 / 缺必填项 / 取值越界 → **FAIL**。
+    口径与 `_check_entry_verdict` 同源：整段缺省 → **FAIL**（L2 / 层级不明，v4.14.0 起；
+    显式 `任务层级: L1` 时汇成一条 SKIP）；非映射 / 缺必填项 / 取值越界 → **FAIL**。
 
     ⚠️ **它不是门禁**：`confidence` 由模型自填、校准无法机器证明；本函数只做"结构合法 +
     **派生字段自洽**"这一层（"模式选对了没"不在射程内）。
@@ -2188,8 +1911,9 @@ def _check_homework_sample(meta: dict) -> None:
 def _check_learning_verdict(meta: dict) -> None:
     """v4.8.0：meta.学习判定 —— **可选字段，填了就必须合法**（learning-judge 的产出）。
 
-    口径与 `_check_entry_verdict` / `_check_homework_verdict` 同源：整段缺省 → **WARN**
-    （向后兼容旧 plan，**不追认历史计划**）；非映射 / 缺必填项 / 取值越界 → **FAIL**。
+    口径与 `_check_entry_verdict` / `_check_homework_verdict` 同源：整段缺省 → **FAIL**
+    （L2 / 层级不明，v4.14.0 起；显式 `任务层级: L1` 时汇成一条 SKIP）；非映射 / 缺必填项 /
+    取值越界 → **FAIL**。
 
     ⚠️ **它不是门禁**：`confidence` 由模型自填、校准无法机器证明；本函数只做"结构合法 +
     **派生字段自洽**"这一层（"这条值不值得学"不在射程内）。
@@ -2675,117 +2399,12 @@ def _check_reflection_retry(meta: dict, steps: list) -> None:
         ok("meta.反思重试配置 合法", "配置结构合法（语义靠抽查，非门禁）")
 
 def _check_loop(meta: dict, steps: list, plan_path: Path) -> None:
-    """v4.50.0：步骤级 loop 节点 —— 可选块；填了就必须结构合法且末轮证据可达。
-    v4.51.0：新增**自动启用**判据 —— 长任务/大工作量下，某步已表现出收敛困难
-    （重试耗尽、连续失败）却仍无 `循环` 块、又未写 `循环豁免` 时，报 WARN 要求补。
+    """步骤级 loop 判据（v4.53.0 迁至 `aiwf.validation.loop.check_loop`；本函数为兼容包装）。
 
-    机器只判可判事实：①配置结构合法；②轮数不超上限；③完成态的循环步骤有
-    `action=loop` 且末轮 `outcome=ok`、`cmd` 与配置的 `达标信号` 一致；
-    ④（v4.51.0）trace 硬事实显示该步收敛困难而未启用 loop。
-    "信号是不是真的达标"仍靠原始输出与人审——不把自报布尔当门禁。
-
-    ⚠️ 自动启用首版只 **WARN** 不 FAIL：存量 plan 里零 loop 块是**普遍现状**（实测 0 份启用），
-       直接升 FAIL 会让全工作区历史计划一次性变红。分级理由与 v4.22.0 前提审计同款。
+    判据返回诊断列表，按原顺序转发；v4.53.0 起合并步骤的 trace 事件只计覆盖并标归属不明，
+    单步计量（retry / 连续失败 / 时长）只认**单步绑定**事件（P2-1，单一源见 `aiwf.domain.trace`）。
     """
-    cfg = meta.get("循环配置", None)
-    auto = _loop_auto_cfg(cfg)
-    step_list = [s for s in (steps or []) if isinstance(s, dict)]
-    step_blocks = []
-    exempt: dict = {}
-    for s in step_list:
-        sid = str(s.get("id", "?"))
-        ov = s.get(LOOP_KEY, None)
-        if ov:
-            step_blocks.append((sid, ov, s))
-        ex = s.get(LOOP_EXEMPT_KEY, None)
-        if isinstance(ex, str) and ex.strip():
-            exempt[sid] = ex.strip()
-
-    bad = []
-    if cfg:
-        bad += _validate_loop_block(cfg, "meta.循环配置", require_signal=False)
-    for sid, ov, _ in step_blocks:
-        bad += _validate_loop_block(ov, f"步骤 {sid}.循环", require_signal=True)
-    # 豁免理由不能是空话：占位符**全匹配**才算空话，正文里出现「无」不误判
-    for s in step_list:
-        sid = str(s.get("id", "?"))
-        ex = s.get(LOOP_EXEMPT_KEY, None)
-        if ex is None:
-            continue
-        if not isinstance(ex, str) or not ex.strip():
-            bad.append(f"步骤 {sid}.{LOOP_EXEMPT_KEY} 须为非空字符串（写清为何本步不需要逐轮收敛）")
-        elif LOOP_EXEMPT_PLACEHOLDER.fullmatch(ex):
-            bad.append(f"步骤 {sid}.{LOOP_EXEMPT_KEY}={ex!r} 是占位符，不等于豁免理由")
-    if bad:
-        fail("meta.循环配置 合法", "；".join(bad[:3]))
-        return
-
-    recs = _read_trace_records(_task_dir(plan_path) / "trace.jsonl")
-    for sid, ov, step in step_blocks:
-        max_rounds = ov.get(
-            "最大轮数",
-            cfg.get("最大轮数", LOOP_MAX_ROUNDS_DEFAULT) if cfg else LOOP_MAX_ROUNDS_DEFAULT,
-        )
-        signal = str(ov.get("达标信号", "") or "").strip()
-        rows = [r for r in recs
-                if str(r.get("step", "")) == sid and str(r.get("action", "")) == "loop"]
-        if len(rows) > max_rounds:
-            bad.append(f"步骤 {sid} loop 记录 {len(rows)} 轮，超过最大轮数 {max_rounds}")
-        if str(step.get("状态", "") or "").strip() == "完成":
-            if not rows:
-                bad.append(f"步骤 {sid} 为完成态但无 action=loop 记录")
-            else:
-                last = rows[-1]
-                if str(last.get("outcome", "") or "").strip() != "ok":
-                    bad.append(f"步骤 {sid} 末轮 loop outcome 非 ok（完成态不成立）")
-                if str(last.get("cmd", "") or "").strip() != signal:
-                    bad.append(f"步骤 {sid} 末轮 loop cmd 与配置的达标信号不一致")
-            if any(str(r.get("outcome", "") or "") == "blocked" for r in rows):
-                bad.append(f"步骤 {sid} loop 出现 blocked 记录，不得直接判完成")
-    if bad:
-        fail("meta.循环配置 合法", "；".join(bad[:3]))
-        return
-
-    if cfg or step_blocks:
-        ok("meta.循环配置 合法",
-           f"{len(step_blocks)} 个循环步骤；结构合法且末轮证据一致（语义靠抽查，非门禁）")
-    else:
-        skip("meta.循环配置 合法", "未配置（含步骤级）—— 旧 plan 或短任务；自动启用另判")
-
-    # —— v4.51.0 自动启用判定（只 WARN，不阻断）——
-    n_steps = len(step_list)
-    if not auto.get("开关", True):
-        skip("meta.循环配置 自动启用", "显式关闭（开关: false）")
-        return
-    min_steps = int(auto.get("最小步骤数", LOOP_AUTO_DEFAULTS["最小步骤数"]))
-    if n_steps < min_steps:
-        skip("meta.循环配置 自动启用",
-             f"计划仅 {n_steps} 步 < 门槛 {min_steps} 步 —— 短任务不判（开 loop 是纯浪费）")
-        return
-    done_sids = {str(s.get("id", "?")) for s in step_list
-                 if str(s.get("状态", "") or "").strip() == "完成"}
-    covered = {sid for sid, _, _ in step_blocks}
-    hits_all = []
-    for s in step_list:
-        sid = str(s.get("id", "?"))
-        if sid in covered or sid in exempt or sid in done_sids:
-            continue
-        hits = _loop_trigger_hits(recs, sid, auto, n_steps)
-        if hits:
-            hits_all.append((sid, hits))
-    if not hits_all:
-        settled = len([s for s in step_list
-                       if str(s.get("id", "?")) in (covered | set(exempt) | done_sids)])
-        if settled:
-            skip("meta.循环配置 自动启用",
-                 f"{n_steps} 步计划；{settled} 个步骤已启用 loop / 已豁免 / 已完成 —— 无待判步骤")
-        else:
-            skip("meta.循环配置 自动启用", f"{n_steps} 步计划，trace 未见收敛困难信号 —— 未触发")
-        return
-    detail = "；".join(f"步骤 {sid}：" + "、".join(h) for sid, h in hits_all[:3])
-    warn("meta.循环配置 自动启用",
-         f"{len(hits_all)} 个步骤已表现出多轮收敛特征却未启用 loop —— {detail}。"
-         f"补 `steps[].循环`（写外部可执行的 `达标信号`），或写 `{LOOP_EXEMPT_KEY}` 说明为何本步不需要")
+    _forward(_vloop.check_loop(meta, steps, plan_path))
 
 
 def _check_closure(steps: list[dict], plan_path: Path, meta: dict) -> None:
@@ -2840,7 +2459,11 @@ def _check_platform(skill_dir: Path) -> None:
 
     hits: list[tuple[str, str, str, str, int]] = []  # (文件, 类别, 名称, 平台, 行号)
     allowed: list[str] = []
-    for py in sorted((skill_dir / "scripts").glob("*.py")):
+    # v4.52.0 / P1-3：递归口径 —— scripts/**/*.py（含 `scripts/aiwf/**` 嵌套包模块；
+    #   跳过 `__pycache__` 与 `fixtures/`「仅测试夹具」档）
+    plat_files = sorted(p for p in (skill_dir / "scripts").rglob("*.py")
+                        if "__pycache__" not in p.parts and "fixtures" not in p.relative_to(skill_dir / "scripts").parts)
+    for py in plat_files:
         try:
             src = py.read_text(encoding="utf-8", errors="ignore")
             tree = ast.parse(src, filename=str(py))
@@ -2861,7 +2484,7 @@ def _check_platform(skill_dir: Path) -> None:
                                 f"{'…' if len(allowed) > 5 else ''}）—— 合法用途仅限判据自身规则表与文档示范")
 
     if not hits:
-        ok("平台门控 vs 真实 import", "scripts/*.py 无单平台 API 依赖（AST 口径）")
+        ok("平台门控 vs 真实 import", f"scripts/**/*.py 无单平台 API 依赖（AST 口径，扫 {len(plat_files)} 个模块）")
         return
 
     detail = "；".join(f"{f}:{nm}@{ln}[{pl}]" for f, _c, nm, pl, ln in hits[:6])
@@ -2904,16 +2527,19 @@ def _check_gate(skill_dir: Path) -> None:
         fail(NAME, f"gate.py 不可读：{type(e).__name__}: {e}")
         return
 
-    # ② 同源性：不得自建 INFRA_EXCEPTIONS 副本；必须由 checks.py 加载
+    # ② 同源性：不得自建 INFRA_EXCEPTIONS 副本；必须从无外部依赖的范围常量模块
+    #    `aiwf/domain/scope.py` 加载（v4.53.0 / P2-2：不再动态加载整个 checks.py CLI）
     self_def = bool(re.search(r"^INFRA_EXCEPTIONS\s*[:=]", src, re.M))
-    loads_it = bool(re.search(r"spec_from_file_location|importlib", src)) and "INFRA_EXCEPTIONS" in src
+    loads_it = (bool(re.search(r"spec_from_file_location|importlib", src))
+                and "INFRA_EXCEPTIONS" in src
+                and bool(re.search(r"aiwf/domain/scope\.py", src)))
     if self_def:
         fail(NAME, "gate.py **自行定义**了 INFRA_EXCEPTIONS —— 违反技能库卫生第 4 条"
                    "（同一物理量必须单一事实源）。改为从 checks.py 加载，不要复制取值。")
         return
     if not loads_it:
-        fail(NAME, "gate.py 未见从 checks.py 加载 INFRA_EXCEPTIONS 的代码 —— 同源性无法证明"
-                   "（口径来源不可验证即随时可能漂移）")
+        fail(NAME, "gate.py 未见从 `aiwf/domain/scope.py` 加载 INFRA_EXCEPTIONS 的代码 —— 同源性无法证明"
+                   "（口径来源不可验证即随时可能漂移；也不得再动态加载整个 checks.py CLI）")
         return
 
     # ③ 行为：阴性对照。第一版假绿正出在「只测范围不测决策」，故这里要求整组退出码 0。
@@ -2933,5 +2559,5 @@ def _check_gate(skill_dir: Path) -> None:
         fail(NAME, f"--selftest 退出码 {r.returncode}（{len(bad)} 项不符预期）{extra}")
         return
     n_ok = out.count("[OK ]")
-    ok(NAME, f"gate.py 就位；INFRA_EXCEPTIONS 由 checks.py 同源加载（未自建副本）；"
+    ok(NAME, f"gate.py 就位；INFRA_EXCEPTIONS 由 `aiwf/domain/scope.py` 同源加载（未自建副本）；"
              f"--selftest 退出码 0（{n_ok} 项对照全绿）")

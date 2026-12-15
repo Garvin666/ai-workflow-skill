@@ -1,0 +1,27 @@
+{
+  "protocol": "aiwf-package/1",
+  "version": 1,
+  "root": "scripts",
+  "package": "aiwf",
+  "why": "aiwf 包内未被 import 的占位文件（如 domain/__init__.py）缺失时，py_compile 与 import 都不会报错；本清单是文件集合的唯一事实源，校验器对 scripts/aiwf/**/*.py 做双向对账（漏文件/多文件均 FAIL）。新增或删除包内模块须同步更新本清单。",
+  "modules": [
+    "__init__.py",
+    "adapters/__init__.py",
+    "adapters/tools.py",
+    "application/__init__.py",
+    "application/docgen.py",
+    "contracts/__init__.py",
+    "contracts/diagnostics.py",
+    "domain/__init__.py",
+    "domain/numeric.py",
+    "domain/scope.py",
+    "domain/trace.py",
+    "validation/__init__.py",
+    "validation/absent.py",
+    "validation/checkpoint.py",
+    "validation/context.py",
+    "validation/entry.py",
+    "validation/loop.py",
+    "validation/package.py"
+  ]
+}

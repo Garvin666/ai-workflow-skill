@@ -1,0 +1,22 @@
+{
+  "protocol": "aiwf-result/1",
+  "version": 1,
+  "title": "checks.py plan --json 结构化结果契约",
+  "description": "跨仓消费者（cleanup_task.py）只认本协议；字段缺失、计数不自洽或退出码不一致即 fail-closed。--phase final 为默认（完整要求），pre-clean 仅允许尚未产生的 meta.清理 登记缺省。",
+  "required_top_level": ["protocol", "version", "command", "phase", "ok", "exit_code", "summary", "blocking", "diagnostics", "plan", "artifacts"],
+  "required_summary": ["OK", "FAIL", "SKIP", "WARN", "total"],
+  "required_diagnostic": ["seq", "level", "item", "note"],
+  "required_plan": ["path", "sha256", "task", "层级", "steps"],
+  "phases": ["final", "pre-clean"],
+  "invariants": {
+    "protocol": "aiwf-result/1",
+    "version": 1,
+    "command": "plan",
+    "exit_code_equals_process_rc": true,
+    "blocking_equals_fail_count": true,
+    "summary_total_equals_diagnostics_len": true,
+    "plan_sha256_before_equals_after": true,
+    "artifacts_protocol": "aiwf-artifacts/1"
+  },
+  "artifacts_required": ["protocol", "version", "base", "steps", "files", "diagnostics", "blocking"]
+}

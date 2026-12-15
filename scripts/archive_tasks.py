@@ -36,7 +36,6 @@
 退出码：0 成功（含 dry-run）／1 移动后校验失败／2 前置检查拒绝
 """
 import argparse
-import hashlib
 import re
 import shutil
 import sys
@@ -44,17 +43,14 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+# 同一物理量单一实现（v4.53.0 / P2-4）：sha256 与 cleanup_task 同源，实现收口在 domain 层。
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+from aiwf.domain.numeric import sha256  # noqa: E402
+
 # 与 checks.py 的「文档引用完整性」同口径（那边是唯一事实源，此处只复刻判定规则）
 REF_PATTERN = re.compile(r"`([A-Za-z0-9_./\u4e00-\u9fff-]+\.(?:md|yaml|py|ps1))`")
 DATE_TAIL = re.compile(r"^(?P<base>.+?)-(?P<date>\d{4}-\d{2}-\d{2})$")
-
-
-def sha256(p: Path) -> str:
-    h = hashlib.sha256()
-    with p.open("rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
 
 
 def snapshot(d: Path):

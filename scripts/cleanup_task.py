@@ -54,7 +54,7 @@ T4 用户放行（`--apply` 本身即放行动作；dry-run 不需要）
 退出码：0 成功（含 dry-run 与"无待清理项"）／1 执行后校验失败／2 前置检查拒绝
 """
 import argparse
-import hashlib
+import json
 import os
 import re
 import shutil
@@ -72,6 +72,22 @@ except Exception:  # noqa: BLE001
 
 SELF = Path(__file__).resolve()
 
+# v4.51.4：交付物统一解析模块（同目录、随技能分发）。缺失时退回旧口径 —— 但主流程
+# 仍必须拿到 `checks.py plan --json` 的 artifacts 清单，否则门禁 fail-closed 拒绝执行。
+_LIB_DIR = SELF.parent
+if str(_LIB_DIR) not in sys.path:
+    sys.path.insert(0, str(_LIB_DIR))
+try:
+    import artifacts as _artifacts  # noqa: PLC0415
+except Exception:  # noqa: BLE001
+    _artifacts = None
+
+# 结构化契约版本（与 checks.py / artifacts.py 同源；跨仓只认这两个协议常量）
+GATE_PROTOCOL = "aiwf-result/1"
+GATE_VERSION = 1
+MANIFEST_PROTOCOL = "aiwf-artifacts/1"
+MANIFEST_VERSION = 1
+
 # 与 checks_core.py 同口径（那边是唯一事实源，此处只复刻判定规则，不另立一套）
 REF_PATTERN = re.compile(r"`([A-Za-z0-9_./\u4e00-\u9fff-]+\.(?:md|yaml|py|ps1))`")
 VALID_STATUS = ("待办", "进行中", "完成", "受阻", "熔断")
@@ -88,13 +104,8 @@ HONOR_DELIVERABLE_PROTECTION = True
 _SPLIT = re.compile(r"[,;、\n]+")      # 交付物字段里可能一次写多个路径
 _BRACKET = re.compile(r"[（(].*?[）)]")
 
-
-def sha256(p: Path) -> str:
-    h = hashlib.sha256()
-    with p.open("rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
+# 同一物理量单一实现（v4.53.0 / P2-4）：sha256 与 archive_tasks 同源，实现收口在 domain 层。
+from aiwf.domain.numeric import sha256  # noqa: E402
 
 
 def _load_yaml():
@@ -126,11 +137,14 @@ def is_file_like(tok: str) -> bool:
     return bool(re.search(r"\.[A-Za-z0-9]{1,6}$", tok))
 
 
-def deliverable_paths(data: dict, base: Path) -> set:
-    """把 plan.yaml 所有步骤的 `交付物` 解析成绝对路径集合（保护清单的第一优先级）。"""
+def legacy_deliverable_paths(data: dict, base: Path) -> set:
+    """旧清理口径（v4.51.4 前）：不认 `；` / ` ／ ` / 花括号，按 `\n` 切分。
+
+    ⚠️ 仅用于**保护并集**（多保护不会少留文件）与迁移对照；对账与主保护改走
+    `artifacts.deliverable_paths`（唯一事实源）。保留函数是为让旧对照可复算 ——
+    架构评估实测它对中文分号交付物只保护 0~1 个文件。
+    """
     out = set()
-    if not HONOR_DELIVERABLE_PROTECTION:
-        return out
     for s in data.get("steps") or []:
         raw = str(s.get("交付物", "") or "")
         for part in _SPLIT.split(raw):
@@ -146,6 +160,52 @@ def deliverable_paths(data: dict, base: Path) -> set:
                 continue
     return out
 
+
+def deliverable_paths(data: dict, base: Path) -> set:
+    """把 plan.yaml 所有步骤的 `交付物` 解析成绝对路径集合（保护清单的第一优先级）。
+
+    v4.51.4 / 架构评估 P0-2 起委托 `artifacts.deliverable_paths` —— 与 `checks.py` 的
+    交付物对账同一套切分口径（中文分号、带空格全角斜杠、花括号与对账一致）。
+    模块不可用时退回旧口径（并受 HONOR_DELIVERABLE_PROTECTION 阴性对照钩子约束）。
+    """
+    if not HONOR_DELIVERABLE_PROTECTION:
+        return set()
+    if _artifacts is not None:
+        return _artifacts.deliverable_paths(data, base)
+    return legacy_deliverable_paths(data, base)
+
+
+def manifest_protected(payload: dict) -> set:
+    """从 `checks.py plan --json` 的 `artifacts` 清单取受保护文件（跨仓结构化契约）。"""
+    out = set()
+    arts = payload.get("artifacts") if isinstance(payload, dict) else None
+    if not isinstance(arts, dict):
+        return out
+    for f in arts.get("files") or []:
+        if not str(f).strip():
+            continue
+        try:
+            out.add(Path(str(f)).resolve())
+        except OSError:
+            continue
+    return out
+
+
+def protected_paths(data: dict, base: Path, payload: dict | None = None) -> set:
+    """清理保护集合：`checks.py plan --json` 的 artifacts 清单为主，本地解析仅兜底。
+
+    v4.51.4 / 架构评估 P0-2：T3 门禁与清理保护**消费同一份结构化清单**
+    （`payload["artifacts"]["files"]`），清理器不再自行二次解析 `交付物`。
+    只有 payload 缺失或形态非法（直调 / 旧版 checks.py）才退回 `deliverable_paths()`。
+    `HONOR_DELIVERABLE_PROTECTION` 阴性对照钩子必须同时作用在两条路上 ——
+    撤掉后若仍能保住交付物，即假绿（S4 对照的判据）。
+    """
+    if not HONOR_DELIVERABLE_PROTECTION:
+        return set()
+    arts = payload.get("artifacts") if isinstance(payload, dict) else None
+    if isinstance(arts, dict) and isinstance(arts.get("files"), list):
+        return manifest_protected(payload)
+    return deliverable_paths(data, base)
 
 def referenced_paths(skill_root: Path) -> set:
     """被 SKILL.md / references/*.md 反引号引用、且指向 tasks/ 的路径（同 archive_tasks 口径）。"""
@@ -240,82 +300,110 @@ def check_triggers(data: dict, gate_runner) -> tuple[bool, list, list]:
     return (not bad), okk, bad
 
 
-def _gate_checks_py(plan_path: Path, base: Path, checks_py):
-    """默认门禁实现：调技能自带 checks.py plan，只数 FAIL（口径与交付门禁同源）。
+def _invoke_plan_json(plan_path: Path, base: Path, checks_py):
+    """调 `checks.py plan --base <base> --phase pre-clean --json`，严格校验结构化协议。
 
-    ⚠️ v4.14.2（2026-09-29）修「T3 自依赖循环」——**这不是取消门禁，而是拆掉一个悖论**：
+    返回 `(payload | None, detail)`。任何不符一律 fail-closed：
+      · checks.py 缺失 / 调用异常 / stdout 不是合法 JSON；
+      · 协议不是 `aiwf-result/1` v1，或 command/phase 不符；
+      · `summary` 四计数与 `diagnostics` 条数/FAIL 数不自洽，`blocking` 非非负整数；
+      · `plan.sha256` 与调用前/后文件 sha256 不一致（校验期间计划被改动）；
+      · `exit_code` 与进程真实退出码不一致；
+      · `artifacts` 清单协议不是 `aiwf-artifacts/1` v1 或字段缺失。
 
-    缺口：`checks_core` 第 23 项规定「**L2** 且 `meta.清理` 缺省 ⇒ FAIL」（v4.14.0 起，
-    用户 2026-09-28 拍板；仅 L1 走 SKIP 出口）。而 `meta.清理` **恰是本脚本的产出**
-    ⇒ 门槛依赖本方产出：清理没跑过（无登记）⇒ T3 拒绝 ⇒ 清理永远跑不了 ⇒ 登记永远落不了。
-    实测 2026-09-29 被 fail-closed 拒绝两次，被迫手工清理 + 手工登记。
-
-    修法（最小侵入：不碰 checks.py、不改 v4.14.0 的既有契约）：
-      阶段 1  原样跑 plan；FAIL==0 ⇒ 通过（与从前完全一致）。
-      阶段 2  FAIL>0 时，在**同目录**构造一份临时 plan（**唯一改动** = 补
-              `meta.清理: {状态: 未完成}`）再跑：
-                · 补后 FAIL==0 ⇒ 证明「这些 FAIL 全部由清理登记缺省引起」⇒ 判 T3 通过，
-                  detail 如实注明「已对账通过，登记待本脚本产出后由执行者回填」；
-                · 补后仍 FAIL>0 ⇒ **拒绝**（存在与登记无关的未清零项，维持原语义「清理必须在交付之后」）。
-
-    边界（刻意保守）：
-      · 只豁免「清理登记缺省」这一**项**，其余任何 FAIL 一律照拦；
-      · 本函数**不写回** plan.yaml —— `checks_core:383` 明写「状态由执行者填写、机器只校验结构」，
-        自动回填属越权；登记由主流程打印可粘贴片段，交执行者落地；
-      · 临时副本用完即删（finally），不留痕；任一环节异常/无 yaml 模块 ⇒ fail-closed 拒绝。
+    v4.51.4 / 架构评估 P1-1：取代旧实现「在 plan 同目录生成临时副本补 `meta.清理` 再跑
+    一次 + 正则读人读输出 `FAIL=`」的兼容措施 —— 不再二次执行、不依赖文本格式、
+    不在任务目录留下探针文件。`pre-clean` 阶段仅允许尚未产生的 `meta.清理` 缺省，
+    其余阻断规则与 `final` 完全一致。
     """
-    def _run(pp: Path):
-        try:
-            p = subprocess.run([sys.executable, str(checks_py), "plan", str(pp), "--base", str(base)],
-                               capture_output=True, text=True, encoding="utf-8",
-                               errors="replace", timeout=180)
-        except (OSError, subprocess.SubprocessError) as e:  # noqa: BLE001
-            return None, f"checks.py 调用失败（{type(e).__name__}）→ fail-closed"
-        out = (p.stdout or "") + (p.stderr or "")
-        m = re.search(r"FAIL=(\d+)", out)
-        if m is None:
-            return None, "checks.py 未给出结果行 → 无法判定 → fail-closed"
-        return int(m.group(1)), f"FAIL={m.group(1)}（exit {p.returncode}）"
+    def bad(msg: str):
+        return None, f"checks.py 契约不符：{msg} → fail-closed"
+
+    if not checks_py or not Path(checks_py).is_file():
+        return None, "checks.py 缺失 → 门禁不可用（不可逆动作 fail-closed）"
+    try:
+        before = sha256(plan_path)
+    except OSError as e:  # noqa: BLE001
+        return None, f"plan.yaml 不可读（{type(e).__name__}）→ fail-closed"
+    cmd = [sys.executable, str(checks_py), "plan", str(plan_path), "--base", str(base),
+           "--phase", "pre-clean", "--json"]
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=180)
+    except (OSError, subprocess.SubprocessError) as e:  # noqa: BLE001
+        return None, f"checks.py 调用失败（{type(e).__name__}）→ fail-closed"
+    try:
+        payload = json.loads((p.stdout or "").strip())
+    except (json.JSONDecodeError, ValueError) as e:
+        msg = getattr(e, "msg", str(e))
+        return None, f"checks.py 未返回结构化 JSON（{msg}）→ fail-closed"
+    if not isinstance(payload, dict):
+        return bad("顶层非对象")
+    if payload.get("protocol") != GATE_PROTOCOL or payload.get("version") != GATE_VERSION:
+        return bad(f"结果协议 {payload.get('protocol')!r}/{payload.get('version')!r}")
+    if payload.get("command") != "plan" or payload.get("phase") != "pre-clean":
+        return bad(f"命令/阶段 {payload.get('command')!r}/{payload.get('phase')!r}")
+    summary = payload.get("summary")
+    diags = payload.get("diagnostics")
+    if not isinstance(summary, dict) or not isinstance(diags, list):
+        return bad("summary/diagnostics 形态不符")
+    try:
+        counts = {k: int(summary.get(k, -1)) for k in ("OK", "FAIL", "SKIP", "WARN")}
+    except (TypeError, ValueError):
+        return bad("summary 计数非整数")
+    if any(v < 0 for v in counts.values()) or sum(counts.values()) != len(diags):
+        return bad("summary 与 diagnostics 条数不一致")
+    total = summary.get("total")
+    if isinstance(total, bool) or not isinstance(total, int) or total != len(diags):
+        return bad(f"summary.total={total!r} 与 diagnostics 条数 {len(diags)} 不一致")
+    if counts["FAIL"] != sum(1 for d in diags if isinstance(d, dict) and d.get("level") == "FAIL"):
+        return bad("summary.FAIL 与 diagnostics 不一致")
+    blocking = payload.get("blocking")
+    if isinstance(blocking, bool) or not isinstance(blocking, int) or blocking < 0:
+        return bad("blocking 字段非法")
+    plan_info = payload.get("plan")
+    try:
+        after = sha256(plan_path)
+    except OSError as e:  # noqa: BLE001
+        return None, f"plan.yaml 复核不可读（{type(e).__name__}）→ fail-closed"
+    if not isinstance(plan_info, dict) or plan_info.get("sha256") != before or after != before:
+        return bad("计划在校验期间发生变化（sha256 不一致）")
+    if payload.get("exit_code") != p.returncode:
+        return bad(f"exit_code={payload.get('exit_code')!r} 与进程 rc={p.returncode} 不一致")
+    arts = payload.get("artifacts")
+    if (not isinstance(arts, dict) or arts.get("protocol") != MANIFEST_PROTOCOL
+            or arts.get("version") != MANIFEST_VERSION
+            or not isinstance(arts.get("files"), list)
+            or not isinstance(arts.get("steps"), list)):
+        return bad("artifacts 清单协议缺失或版本不符")
+    ok = (p.returncode == 0 and payload.get("ok") is True
+          and counts["FAIL"] == 0 and blocking == 0)
+    if ok:
+        return payload, f"预清理校验通过（FAIL=0，{len(diags)} 项诊断）"
+    fail_bits = [f"{d.get('item')}：{str(d.get('note', ''))[:80]}"
+                 for d in diags if isinstance(d, dict) and d.get("level") == "FAIL"]
+    detail = f"FAIL={counts['FAIL']}，blocking={blocking}"
+    if fail_bits:
+        detail += "；" + "；".join(fail_bits[:2])
+    return None, detail
+
+
+def _gate_checks_py(plan_path: Path, base: Path, checks_py):
+    """T3 门禁：调用 `checks.py plan --phase pre-clean --json` 并按协议判定。
+
+    返回 `runner()`；`runner.cache["payload"]` 保存本次结构化结果（保护清单从此取），
+    使 T3 与后续保护集合消费**同一份**清单（消除重复解析与人读文本依赖）。
+    """
+    cache: dict = {}
 
     def runner():
-        if not checks_py or not Path(checks_py).is_file():
-            return False, "checks.py 缺失 → 门禁不可用（不可逆动作 fail-closed）"
-        n, detail = _run(plan_path)
-        if n is None:
+        payload, detail = _invoke_plan_json(plan_path, base, checks_py)
+        if payload is None:
             return False, detail
-        if n == 0:
-            return True, f"{detail}；对账已清零"
+        cache["payload"] = payload
+        return True, detail
 
-        yaml = _load_yaml()
-        if yaml is None:
-            return False, f"{detail}；无 yaml 模块，无法归因「清理登记缺省」→ fail-closed"
-        probe = plan_path.parent / (plan_path.stem + ".__cleanup_gate_probe.yaml")
-        try:
-            data = yaml.safe_load(plan_path.read_text(encoding="utf-8")) or {}
-            meta = data.get("meta")
-            if not isinstance(meta, dict):
-                return False, f"{detail}；meta 非映射，无法归因 → fail-closed"
-            cur = meta.get("清理")
-            cur_status = str(cur.get("状态", "") or "") if isinstance(cur, dict) else ""
-            if cur_status.strip():
-                return False, f"{detail}；清理登记已填（{cur_status}）却仍有 FAIL ⇒ 与登记无关，拒绝"
-            meta["清理"] = {"状态": "未完成"}
-            probe.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False),
-                             encoding="utf-8")
-            n2, _ = _run(probe)
-        except Exception as e:  # noqa: BLE001
-            return False, f"{detail}；构造归因副本失败（{type(e).__name__}）→ fail-closed"
-        finally:
-            try:
-                if probe.exists():
-                    probe.unlink()
-            except OSError:
-                pass
-        if n2 == 0:
-            return True, (f"{detail} → 补上『清理登记缺省』后 FAIL=0 ⇒ 这些 FAIL 全部由"
-                          f"清理登记缺省引起（该字段由本脚本产出，不应作为本脚本的前置）"
-                          f"⇒ T3 判通过；清理完成后须回填 meta.清理（状态由执行者确认）")
-        return False, f"{detail}（补上清理登记后仍 FAIL={n2} ⇒ 存在其它未清零项，拒绝）"
+    runner.cache = cache
     return runner
 
 
@@ -465,7 +553,8 @@ def main_clean(args) -> int:
     print(f"模式：{'APPLY（真实删除）' if args.apply else 'DRY-RUN（仅打印计划）'}")
     print("=" * 72)
 
-    passed, okk, bad = check_triggers(data, _gate_checks_py(plan_path, base, checks_py))
+    gate_runner = _gate_checks_py(plan_path, base, checks_py)
+    passed, okk, bad = check_triggers(data, gate_runner)
     print("---- 触发条件（四条 AND）----")
     for x in okk:
         print(f"  [ OK ] {x}")
@@ -482,7 +571,7 @@ def main_clean(args) -> int:
     print(f"  说明：{chan_note}")
     print()
 
-    protected = deliverable_paths(data, base)
+    protected = protected_paths(data, base, gate_runner.cache.get("payload"))
     protected |= {task_dir.resolve(), plan_path.resolve()}
     kill, keep = collect(tmp_dir, protected, task_dir, skill_root)
 
@@ -593,7 +682,8 @@ def main_clean(args) -> int:
 TASK_NAME = "夹具任务-2026-01-01"
 
 
-def _fixture(root: Path, *, status="完成", fuse="", with_deliv_in_tmp=True) -> Path:
+def _fixture(root: Path, *, status="完成", fuse="", with_deliv_in_tmp=True,
+             deliv_raw=None, extra_tmp=()) -> Path:
     """构造一个自洽的夹具任务目录 —— 必须能通过 checks.py plan（否则 T3 会正确地拦下它）。"""
     task = root / "tasks" / TASK_NAME
     (task / "tmp" / "sub").mkdir(parents=True, exist_ok=True)
@@ -602,6 +692,8 @@ def _fixture(root: Path, *, status="完成", fuse="", with_deliv_in_tmp=True) ->
     (task / "tmp" / "scratch.py").write_text("print(1)\n", encoding="utf-8")
     (task / "tmp" / "sub" / "probe.txt").write_text("中间产物\n", encoding="utf-8")
     (task / "tmp" / "确认表.md").write_text("留痕\n", encoding="utf-8")          # 测保护名单
+    for name, body in extra_tmp:
+        (task / "tmp" / name).write_text(body, encoding="utf-8")
     (task / "tmp" / "refed_evidence.txt").write_text("被任务记录引用的证据\n", encoding="utf-8")
     # v4.14.1：任务根记录**引用** tmp 证据 ⇒ 该证据必须被保护（否则清理会让记录出现悬空引用）。
     #   ⚠️ 记录里**只**引用这一个文件 —— 若一并引用 `tmp/sub/probe.txt`，`sub/` 整棵会被保护，
@@ -614,6 +706,8 @@ def _fixture(root: Path, *, status="完成", fuse="", with_deliv_in_tmp=True) ->
     deliv = f"tasks/{TASK_NAME}/out/result.txt"
     if with_deliv_in_tmp:
         deliv += f", tasks/{TASK_NAME}/tmp/declared_deliverable.md"
+    if deliv_raw is not None:                       # S10/S11：精确控制 `交付物` 原文形态
+        deliv = deliv_raw.replace("TASK", TASK_NAME)
     plan = (
         "meta:\n"
         "  任务: \"selftest 夹具\"\n"
@@ -646,8 +740,13 @@ def _run(task: Path, root: Path, apply=False, extra=(), script=SELF):
     if apply:
         cmd.append("--apply")
     cmd += list(extra)
+    # 阴性对照会把本脚本复制到临时目录再改一行（`_tamper`）：变体脚本不在 scripts/ 下，
+    # 需由 PYTHONPATH 提供随技能分发的 aiwf 包（真实调用环境里脚本就在 scripts/ 内）。
+    env = dict(os.environ)
+    prev = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = str(SELF.parent) + (os.pathsep + prev if prev else "")
     p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
-                       errors="replace", timeout=300)
+                       errors="replace", timeout=300, env=env)
     return p.returncode, (p.stdout or "") + (p.stderr or "")
 
 
@@ -788,45 +887,192 @@ def main_selftest() -> int:
         rc, out = _run(t7, r7, apply=True, extra=("--no-trash",))
         case("S8 tmp 不存在时 --apply 幂等 exit 0", rc == 0 and "无操作" in out, f"exit={rc}")
 
-        # ── S9 单元：T3「清理登记缺省」自依赖的归因（v4.14.2 修）
-        #   用**桩脚本**替代真 checks.py，精确控制两次调用的 FAIL 数：
-        #   原 plan 返回 FAIL，补了 meta.清理 的归因副本返回 0 ⇒ 应放行；返回非 0 ⇒ 应仍拦。
+        # ── S9 单元：结构化协议门禁（v4.51.4 / P1-1；取代旧的临时副本 + 文本 FAIL= 解析）
+        #   用**桩脚本**模拟 checks.py 的各种返回形态，逐项证明协议校验 fail-closed。
         try:
             sys.path.insert(0, str(SELF.parent))
             import cleanup_task as _ct2  # noqa: PLC0415
             sd = R / "c_stub"; sd.mkdir(parents=True, exist_ok=True)
             stub = sd / "checks_stub.py"
-            stub.write_text(
-                "import os, pathlib, sys\n"
-                "p = pathlib.Path(sys.argv[2])\n"
-                "probe = '__cleanup_gate_probe' in p.name\n"
-                "n = int(os.environ.get('STUB_FAIL_PROBE' if probe else 'STUB_FAIL', '0'))\n"
-                "print('=== 结果：FAIL=%d ===' % n)\n"
-                "raise SystemExit(0 if n == 0 else 1)\n",
-                encoding="utf-8")
+            stub.write_text("""import hashlib, json, os, sys
+from pathlib import Path
+
+plan = Path(sys.argv[2])
+mode = os.environ.get("STUB_MODE", "ok")
+sha = hashlib.sha256(plan.read_bytes()).hexdigest()
+if mode == "text":
+    print("=== 结果：FAIL=0 ===")
+    raise SystemExit(0)
+fail = 1 if mode == "fail" else 0
+rc = 1 if fail else 0
+payload = {
+    "protocol": "aiwf-result/1",
+    "version": 1,
+    "command": "plan",
+    "phase": "pre-clean",
+    "ok": fail == 0,
+    "exit_code": rc,
+    "summary": {"OK": 1 if fail == 0 else 0, "FAIL": fail, "SKIP": 0, "WARN": 0, "total": 1},
+    "blocking": fail,
+    "diagnostics": [{"seq": 1, "level": "FAIL" if fail else "OK",
+                     "item": "meta.清理" if fail else "steps 非空",
+                     "note": "清理登记缺省" if fail else "ok"}],
+    "plan": {"path": str(plan), "sha256": sha, "task": "stub", "层级": "L2", "steps": 1},
+    "artifacts": {"protocol": "aiwf-artifacts/1", "version": 1,
+                  "base": str(plan.parent), "steps": [], "files": [],
+                  "diagnostics": [], "blocking": []},
+}
+if mode == "proto":
+    payload["protocol"] = "aiwf-result/0"
+elif mode == "phase":
+    payload["phase"] = "final"
+elif mode == "sha":
+    payload["plan"]["sha256"] = "0" * 64
+elif mode == "sum":
+    payload["summary"]["FAIL"] = 1
+elif mode == "exit":
+    payload["exit_code"] = 7
+elif mode == "artifacts":
+    payload["artifacts"]["protocol"] = "aiwf-artifacts/0"
+elif mode == "escape":
+    payload["summary"]["total"] = 5
+print(json.dumps(payload, ensure_ascii=False))
+raise SystemExit(rc)
+""", encoding="utf-8")
             pl = sd / "plan.yaml"
             pl.write_text("meta:\n  任务层级: \"L2\"\n  熔断状态: \"\"\n"
                           "steps:\n  - id: 1\n    状态: 完成\n", encoding="utf-8")
 
-            os.environ["STUB_FAIL"] = "1"; os.environ["STUB_FAIL_PROBE"] = "0"
-            ok1, d1 = _ct2._gate_checks_py(pl, sd, stub)()
-            case("S9（阳性）清理登记缺省引起的 FAIL → 归因后放行", ok1, d1)
-            case("S9 归因 detail 如实注明『清理登记』", "清理登记" in d1, d1[:60])
-            case("S9 归因副本未残留", not list(sd.glob("*__cleanup_gate_probe*")))
+            def _probe(mode):
+                os.environ["STUB_MODE"] = mode
+                runner = _ct2._gate_checks_py(pl, sd, stub)
+                ok, detail = runner()
+                return ok, detail, runner
 
-            os.environ["STUB_FAIL"] = "3"; os.environ["STUB_FAIL_PROBE"] = "2"
-            ok2, d2 = _ct2._gate_checks_py(pl, sd, stub)()
-            case("S9（阴性）补登记后仍 FAIL → 拒绝（T3 门禁没被放宽）", not ok2, d2[:70])
+            ok0, d0, r0 = _probe("ok")
+            case("S9（阳性）结构化协议通过（FAIL=0）", ok0, d0)
+            case("S9 通过时 cache 保存同一份 payload",
+                 isinstance(r0.cache.get("payload"), dict)
+                 and r0.cache["payload"].get("protocol") == "aiwf-result/1")
+            bad_cases = [
+                ("fail", "FAIL=1", "有 FAIL 即拒绝（T3 门禁未放宽）"),
+                ("proto", "契约不符", "结果协议不符 → fail-closed"),
+                ("phase", "命令/阶段", "阶段不符 → fail-closed"),
+                ("sha", "sha256", "计划 sha 不符 → fail-closed"),
+                ("sum", "summary", "summary.FAIL 与诊断不一致 → fail-closed"),
+                ("exit", "exit_code", "退出码与进程实际 rc 不符 → fail-closed"),
+                ("artifacts", "artifacts", "移交清单协议不符 → fail-closed"),
+                ("escape", "summary", "汇总条数与诊断条数不符 → fail-closed"),
+                ("text", "JSON", "仅人读文本输出 → 不再被接受"),
+            ]
+            for mode, needle, label in bad_cases:
+                okb, db, rb = _probe(mode)
+                case(f"S9（阴性）{label}", (not okb) and needle in db, f"{okb}/{db[:72]}")
+                case(f"S9 {mode} 拒绝时不写 payload cache", "payload" not in rb.cache)
+            os.environ.pop("STUB_MODE", None)
 
-            os.environ["STUB_FAIL"] = "1"; os.environ["STUB_FAIL_PROBE"] = "0"
-            (sd / "plan2.yaml").write_text(
-                "meta:\n  任务层级: \"L2\"\n  熔断状态: \"\"\n  清理:\n    状态: \"已清理\"\n"
-                "steps:\n  - id: 1\n    状态: 完成\n", encoding="utf-8")
-            ok3, d3 = _ct2._gate_checks_py(sd / "plan2.yaml", sd, stub)()
-            case("S9（边界）登记已填却仍有 FAIL → 拒绝（不误放行）", not ok3, d3[:70])
-            os.environ.pop("STUB_FAIL", None); os.environ.pop("STUB_FAIL_PROBE", None)
+            fake = {"artifacts": {"protocol": "aiwf-artifacts/1", "version": 1, "steps": [],
+                                  "files": [str(pl)], "diagnostics": [], "blocking": []}}
+            got = _ct2.protected_paths({"steps": []}, sd, fake)
+            case("S9 清理保护以 artifacts 清单为准（不二次解析 plan）",
+                 pl.resolve() in got)
+            got_fb = _ct2.protected_paths({"steps": [{"交付物": str(pl)}]}, sd, None)
+            case("S9 payload 缺失时退回本地解析（兜底仍可用）",
+                 got_fb == {pl.resolve()})
         except Exception as e:  # noqa: BLE001
-            case("S9 归因逻辑可测", False, f"{type(e).__name__}: {e}")
+            case("S9 协议门禁可注入测试", False, f"{type(e).__name__}: {e}")
+        finally:
+            if str(SELF.parent) in sys.path:
+                sys.path.remove(str(SELF.parent))
+
+        # ── S10 端到端回归：六种交付物分隔形态下，清理保护与对账必须同口径
+        #   架构评估 2026-12-15 复现的 P0：旧清理器对 `；` / ` ／ ` / `{a,b}` 只保护 0~1 个，
+        #   已登记交付物进了待清理清单；现保护清单取自 checks.py 的结构化 artifacts 清单。
+        delim_variants = {
+            "英文分号 ;": "tasks/TASK/out/result.txt; tasks/TASK/tmp/da.txt; tasks/TASK/tmp/db.txt",
+            "中文顿号 、": "tasks/TASK/out/result.txt、tasks/TASK/tmp/da.txt、tasks/TASK/tmp/db.txt",
+            "中文分号 ；": "tasks/TASK/out/result.txt；tasks/TASK/tmp/da.txt；tasks/TASK/tmp/db.txt",
+            "带空格全角斜杠 ／": "tasks/TASK/out/result.txt ／ tasks/TASK/tmp/da.txt ／ tasks/TASK/tmp/db.txt",
+            "花括号 {a,b}": "tasks/TASK/out/result.txt, tasks/TASK/tmp/d{a,b}.txt",
+        }
+        for idx, (label, raw) in enumerate(delim_variants.items()):
+            rd = R / f"d{idx}"; rd.mkdir()
+            td_ = _fixture(rd, with_deliv_in_tmp=False, deliv_raw=raw,
+                           extra_tmp=(("da.txt", "a\n"), ("db.txt", "b\n")))
+            rc, out = _run(td_, rd, apply=True, extra=("--no-trash",))
+            keep_both = (td_ / "tmp" / "da.txt").exists() and (td_ / "tmp" / "db.txt").exists()
+            case(f"S10 {label}：--apply 成功且两个交付物均保留", rc == 0 and keep_both,
+                 f"exit={rc} keep={keep_both}")
+            case(f"S10 {label}：普通中间文件仍被清除",
+                 not (td_ / "tmp" / "scratch.py").exists())
+
+        # ── S11 端到端：换行分隔未声明 ⇒ 解析层歧义阻断 ⇒ 清理必须拒绝（fail-closed）
+        rn = R / "nl"; rn.mkdir()
+        tn = _fixture(rn, with_deliv_in_tmp=False,
+                      deliv_raw="tasks/TASK/tmp/da.txt\\ntasks/TASK/tmp/db.txt",
+                      extra_tmp=(("da.txt", "a\n"), ("db.txt", "b\n")))
+        rc, out = _run(tn, rn, apply=True, extra=("--no-trash",))
+        case("S11 换行分隔交付物：歧义阻断 → 清理拒绝 exit 2", rc == 2, f"exit={rc}")
+        case("S11 拒绝时未删除任何文件",
+             (tn / "tmp" / "da.txt").exists() and (tn / "tmp" / "scratch.py").exists())
+
+        # ── S12 真 checks.py：--json 协议字段与阶段上下文的判定分档
+        r8 = R / "c8"; r8.mkdir()
+        t8 = _fixture(r8)
+        p_json = subprocess.run(
+            [sys.executable, str(SELF.parent / "checks.py"), "plan", str(t8 / "plan.yaml"),
+             "--base", str(r8), "--phase", "pre-clean", "--json"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
+        try:
+            pay = json.loads(p_json.stdout)
+        except (json.JSONDecodeError, ValueError):
+            pay = {}
+        file_set = set()
+        if isinstance(pay.get("artifacts"), dict):
+            for f in pay["artifacts"].get("files") or []:
+                try:
+                    file_set.add(Path(f).resolve())
+                except OSError:
+                    pass
+        want_files = {(t8 / "out" / "result.txt").resolve(),
+                      (t8 / "tmp" / "declared_deliverable.md").resolve()}
+        case("S12 checks.py plan --json 协议与清单字段齐备",
+             p_json.returncode == 0 and pay.get("protocol") == "aiwf-result/1"
+             and pay.get("version") == 1 and pay.get("command") == "plan"
+             and pay.get("phase") == "pre-clean" and pay.get("ok") is True
+             and isinstance(pay.get("summary"), dict) and isinstance(pay.get("diagnostics"), list)
+             and isinstance(pay.get("artifacts"), dict)
+             and pay["artifacts"].get("protocol") == "aiwf-artifacts/1"
+             and want_files <= file_set,
+             f"exit={p_json.returncode} files={len(file_set)}")
+        try:
+            sys.path.insert(0, str(SELF.parent))
+            import checks_core as _cc  # noqa: PLC0415
+            import checks_judges as _cj  # noqa: PLC0415
+            _cc.results.clear()
+            _cj.reset_absent()
+            _cj.set_exempt_context("selftest", [])
+            _cj.set_cleanup_phase("final")
+            _cj._check_cleanup({"任务层级": "L2"})
+            fin_res = list(_cc.results)
+            _cc.results.clear()
+            _cj.set_cleanup_phase("pre-clean")
+            _cj._check_cleanup({"任务层级": "L2"})
+            pre_res = list(_cc.results)
+            _cc.results.clear()
+            _cj._check_cleanup({"任务层级": "L2", "清理": "非法值"})
+            bad_res = list(_cc.results)
+            case("S12 阶段上下文：final 下 L2 缺 meta.清理 → FAIL",
+                 any(r[0] == "FAIL" for r in fin_res))
+            case("S12 阶段上下文：pre-clean 下同输入 → SKIP（不判缺口）",
+                 all(r[0] != "FAIL" for r in pre_res)
+                 and any(r[0] == "SKIP" and "pre-clean" in r[2] for r in pre_res))
+            case("S12 pre-clean 不放宽已填写清理登记的合法性校验",
+                 any(r[0] == "FAIL" for r in bad_res))
+            _cj.set_cleanup_phase("final")
+            _cc.results.clear()
+        except Exception as e:  # noqa: BLE001
+            case("S12 阶段判据可单测", False, f"{type(e).__name__}: {e}")
         finally:
             if str(SELF.parent) in sys.path:
                 sys.path.remove(str(SELF.parent))

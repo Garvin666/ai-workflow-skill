@@ -165,6 +165,13 @@ def scan_script(path: Path) -> dict:
 
 
 def scan_all(scripts_dir: Path = SCRIPTS_DIR) -> dict:
+    """扫描**公开 CLI**（仅顶层 `scripts/*.py`）—— v4.52.0 / P1-3 口径三分。
+
+    · 需编译的全部模块 = `scripts/**/*.py`（递归，由 `checks.py skill` 负责）
+    · 公开 CLI = 本函数 / C1–C5 / ops.md 与 SKILL.md 登记表只判**顶层** `*.py`；
+      `scripts/aiwf/**` 是内部包模块，刻意不进 C1–C5 射程（不是遗漏，不得因此补登记）
+    · 仅测试夹具 = `fixtures/`（不扫、不登记）
+    """
     out = {}
     for p in sorted(scripts_dir.glob("*.py")):
         info = scan_script(p)

@@ -1,11 +1,36 @@
 # AI Workflow env setup (idempotent). ASCII-only for Windows PowerShell 5.1 compat.
 # Usage: powershell -ExecutionPolicy Bypass -File setup_env.ps1
+#        -Group all|core|office|data|graphics  (default: all; installs only the selected group)
+#        -DryRun  (print the selected deps and exit 0; no venv/pip side effects)
+param(
+    [ValidateSet("all", "core", "office", "data", "graphics")]
+    [string]$Group = "all",
+    [switch]$DryRun
+)
 $ErrorActionPreference = "Stop"
 
 $managedPython = "$env:USERPROFILE\.workbuddy\binaries\python\versions\3.13.12\python.exe"
 $venvDir       = "$env:USERPROFILE\.workbuddy\binaries\python\envs\ai-workflow"
 $venvPython    = Join-Path $venvDir "Scripts\python.exe"
-$deps          = @("requests", "openpyxl", "python-docx", "pypdf", "pyyaml", "duckdb", "ast-grep-cli", "playwright", "send2trash")
+
+# Dependency groups (v4.53.0 / P2-3). Each group matches a real usage face:
+#   core     = baseline skill runtime: requests (http_fetch), pyyaml (checks.py plan / cleanup_task),
+#              ast-grep-cli (code scanning CLI), send2trash (cleanup_task recycle bin)
+#   office   = office_io / check_vector_export: openpyxl, python-docx, pypdf
+#   data     = data_query: duckdb
+#   graphics = diagram_export: playwright (browser binary is checked in step 4b, WARN only)
+$depGroups = [ordered]@{
+    "core"     = @("requests", "pyyaml", "ast-grep-cli", "send2trash")
+    "office"   = @("openpyxl", "python-docx", "pypdf")
+    "data"     = @("duckdb")
+    "graphics" = @("playwright")
+}
+if ($Group -eq "all") {
+    $deps = @()
+    foreach ($g in $depGroups.Keys) { $deps += $depGroups[$g] }
+} else {
+    $deps = @($depGroups[$Group])
+}
 
 # Marker definitions (N8): shared by the "skip pip when deps are present" pre-check below
 # and the final import check, so they are defined only once. ASCII ONLY - Windows PowerShell 5.1
@@ -22,6 +47,11 @@ $pkgDir = @{ "requests" = "requests"; "openpyxl" = "openpyxl"; "python-docx" = "
 $cliDir = @{ "ast-grep-cli" = "Scripts\ast-grep.exe" }
 
 Write-Host "=== AI Workflow env setup ==="
+Write-Host "[INFO] group: $Group; deps: $($deps -join ' ')"
+if ($DryRun) {
+    Write-Host "[ OK ] dry-run complete (no venv or pip actions)"
+    exit 0
+}
 
 # 1. managed python
 if (-not (Test-Path $managedPython)) {
@@ -59,7 +89,7 @@ if ($allPresent) {
     if (Test-Path $pipLog) {
         $errLines = (Get-Content $pipLog) | Where-Object { $_ -match "error|ERROR|Traceback" }
         if ($errLines) { Write-Host "[WARN] pip reported issues, see $pipLog" -ForegroundColor Yellow }
-        Remove-Item $pipLog -ErrorActionSilentlyContinue
+        Remove-Item $pipLog -ErrorAction SilentlyContinue
     }
 }
 
@@ -92,13 +122,15 @@ if ($failedList.Count -gt 0) { exit 1 }
 #     "package installed" != "channel runnable": PNG export also needs a provisioned Chromium.
 #     The skill must never auto-install runtime deps (upstream export.md is explicit about this),
 #     so this only reports the one-line command to run.
-$pwCache = Join-Path $env:LOCALAPPDATA "ms-playwright"
-if (Test-Path $pwCache) {
-    $chrom = Get-ChildItem -Path $pwCache -Directory -Filter "chromium*" -ErrorAction SilentlyContinue
-    if ($chrom) { Write-Host "[ OK ] playwright browser cache: $pwCache" }
-    else { Write-Host "[WARN] $pwCache exists but has no chromium* dir; run: $venvPython -m playwright install chromium" -ForegroundColor Yellow }
-} else {
-    Write-Host "[WARN] playwright browser cache missing ($pwCache); PNG export will report it as unavailable. Provision with: $venvPython -m playwright install chromium" -ForegroundColor Yellow
+if ($deps -contains "playwright") {
+    $pwCache = Join-Path $env:LOCALAPPDATA "ms-playwright"
+    if (Test-Path $pwCache) {
+        $chrom = Get-ChildItem -Path $pwCache -Directory -Filter "chromium*" -ErrorAction SilentlyContinue
+        if ($chrom) { Write-Host "[ OK ] playwright browser cache: $pwCache" }
+        else { Write-Host "[WARN] $pwCache exists but has no chromium* dir; run: $venvPython -m playwright install chromium" -ForegroundColor Yellow }
+    } else {
+        Write-Host "[WARN] playwright browser cache missing ($pwCache); PNG export will report it as unavailable. Provision with: $venvPython -m playwright install chromium" -ForegroundColor Yellow
+    }
 }
 
 # 5. AI key hint

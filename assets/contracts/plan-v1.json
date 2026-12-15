@@ -1,0 +1,38 @@
+{
+  "protocol": "aiwf-plan-contract/1",
+  "version": 1,
+  "title": "plan.yaml 机器契约（枚举 / 必填 / 分层）",
+  "description": "唯一机器可读的规则表；checks_core 的兼容常量与 references/data-model.md 的枚举表都应与本表一致，由 checks.py skill 的契约同源判据校验。不要求计划格式变更。",
+  "meta_required": ["任务", "验证信号", "工作区根"],
+  "step_required": ["做什么", "验证方式", "状态", "交付物"],
+  "layered_required": {
+    "L1": [],
+    "L2": ["入口判定", "方法选用", "检索判定", "作业判定", "学习判定", "思考判定", "文风判定", "清理"]
+  },
+  "warn_when_absent": ["审美判据", "知识报告"],
+  "enums": {
+    "status": ["待办", "进行中", "完成", "受阻", "熔断"],
+    "fuse": ["正常", "已熔断"],
+    "capability": ["知识", "算力", "事实", "手脚"],
+    "trigger": ["R1", "R2", "R3", "R4", "R5", "R6"],
+    "model_tiers": ["strong", "mid", "cheap", "default"],
+    "reflect_trigger": ["T1", "T2", "T3"],
+    "termination": ["升级返修复查", "触发熔断", "升级用户决策", "重规划R"],
+    "category": ["chat", "code", "content"],
+    "commit_types": ["feat", "fix", "refactor", "docs"],
+    "trace_outcomes": ["ok", "fail", "blocked", "skip"],
+    "homework_modes": ["作业题", "讲解题", "非作业"],
+    "learning_kinds": ["偏好", "领域知识", "流程坑", "事实", "无"],
+    "retrieval_source_classes": ["本地资产", "历史留痕", "知识库", "技能手册", "联网"],
+    "cleanup_states": ["已清理", "无待清理项", "未完成", "已拒绝"],
+    "knowrep_states": ["已出", "无知识点", "未完成", "已拒绝"],
+    "thinking_verdicts": ["接受", "修正", "澄清", "拒绝"],
+    "thinking_veto_axes": ["A1", "A2", "A3", "A4", "A5", "A6"],
+    "humanize_verdicts": ["走去味", "只登记", "已达标", "不适用"]
+  },
+  "notes": {
+    "constraint": "枚举只是取值域；结构约束（字段齐备、distribution 和=1、派生 bool 自洽等）仍由 checks_judges.py 判据执行。",
+    "l2_absent": "带 layered_required.L2 的字段整段缺省时判 FAIL（除非命中存量豁免台账 / 字段适用性 / 显式任务层级 L1）；知识报告与审美判据缺省只 WARN。",
+    "source_of_truth": "本文件是规则表唯一机器源；checks_core 的 VALID_* / HOMEWORK_MODES 等常量为兼容导出，references/data-model.md 为可读镜像。"
+  }
+}

@@ -3,15 +3,54 @@
 > **定位**：`plan.yaml` 是 ai-workflow 的**中心数据模型** —— 阶段 3 落盘、阶段 5 对账、熔断门禁、履历归档都读写它。本文件把该数据模型的**结构**与**枚举**集中登记为单一文档，供人查阅、供机器守卫。
 > **版本**：1（2026-09-21，P0-1 新增）
 >
-> ⚠️ **权威源声明（必读）**：所有枚举的**取值单一源 = `scripts/checks.py` 的常量**。本文件的枚举表是**受守卫镜像** —— 由 `checks.py skill` 的口径守卫（`PARITY_ITEMS` 的 **14 项** + `_check_category_decl` 的主类声明块 + v4.11.0 起的**跨格式阈值同源判据** + v4.15.0 起的**文风判据同源判据**）与代码常量同源校验；本文件已并入各枚举的「源规格」，**任一处漂移即 FAIL**。
+> ⚠️ **权威源声明（必读；v4.52.0 / P1-2 订正）**：枚举、必填与分层的**单一机器源 = `assets/contracts/plan-v1.json`（协议 `aiwf-plan-contract/1`）**；`scripts/checks_core.py` 的 `VALID_*` 等常量是**兼容导出**，由 `checks_parity._check_contract_rules` 与契约逐组比对（契约 ↔ 代码，任一侧漂移即 FAIL）。本文件的枚举表是**受守卫镜像**：§〇 摘要块由 `scripts/checks.py gendocs` 自契约生成（漂移即 FAIL），其余表由 `checks.py skill` 的口径守卫（`PARITY_ITEMS` 的 **16 项** + `_check_category_decl` 的主类声明块 + v4.11.0 起的**跨格式阈值同源判据** + v4.15.0 起的**文风判据同源判据**）与代码常量同源校验；本文件已并入各枚举的「源规格」，**任一处漂移即 FAIL**。
 >
-> **改一枚举的固定动作**：改 `scripts/checks.py` 常量 → 改该枚举在 §2.1「权威文档源」列出的**全部**文档（含本文件 §2.2） → 跑 `checks.py skill`。缺任一步都会 FAIL。
+> **改一枚举 / 必填的固定动作**：改 `assets/contracts/plan-v1.json` → 同步 `scripts/checks_core.py` 兼容常量（新增枚举还须补 `checks_parity.CONTRACT_ENUM_CONSTANTS` 与 `docgen.ENUM_LABELS`）→ 改该枚举在 §2.1「权威文档源」列出的**全部**文档（含本文件 §2.2）→ 跑 `checks.py gendocs` 重生成 §〇 摘要块 → 跑 `checks.py skill`。缺任一步都会 FAIL。
+
+---
+
+## 〇、机器契约摘要（由 `assets/contracts/plan-v1.json` 生成）
+
+<!-- gen:plan-contract:begin -->
+> 本块由 `scripts/checks.py gendocs` 自 `assets/contracts/plan-v1.json` v1 生成，勿手改；改契约后重跑生成。
+
+| 规则 | 字段 |
+| --- | --- |
+| meta 必填 | `任务`、`验证信号`、`工作区根` |
+| steps[] 必填 | `做什么`、`验证方式`、`状态`、`交付物` |
+| L2 必填判定（缺省即 FAIL） | `入口判定`、`方法选用`、`检索判定`、`作业判定`、`学习判定`、`思考判定`、`文风判定`、`清理` |
+| L1 判定字段 | 无（声明 `任务层级: L1` 时经出口汇总为一条 SKIP） |
+| 缺省只 WARN | `审美判据`、`知识报告` |
+
+| 枚举键 | 含义 | 取值 |
+| --- | --- | --- |
+| `status` | 步骤状态 | 待办 / 进行中 / 完成 / 受阻 / 熔断 |
+| `fuse` | 熔断状态 | 正常 / 已熔断 |
+| `capability` | 能力类 | 知识 / 算力 / 事实 / 手脚 |
+| `trigger` | 重规划触发 | R1 / R2 / R3 / R4 / R5 / R6 |
+| `model_tiers` | 模型档位 | strong / mid / cheap / default |
+| `reflect_trigger` | 反思触发 | T1 / T2 / T3 |
+| `termination` | 终止策略 | 升级返修复查 / 触发熔断 / 升级用户决策 / 重规划R |
+| `category` | 主类（入口判定） | chat / code / content |
+| `commit_types` | 提交类型 | feat / fix / refactor / docs |
+| `trace_outcomes` | 执行结果 | ok / fail / blocked / skip |
+| `homework_modes` | 作业模式 | 作业题 / 讲解题 / 非作业 |
+| `learning_kinds` | 学习类型 | 偏好 / 领域知识 / 流程坑 / 事实 / 无 |
+| `retrieval_source_classes` | 检索源类别 | 本地资产 / 历史留痕 / 知识库 / 技能手册 / 联网 |
+| `cleanup_states` | 清理状态 | 已清理 / 无待清理项 / 未完成 / 已拒绝 |
+| `knowrep_states` | 知识报告状态 | 已出 / 无知识点 / 未完成 / 已拒绝 |
+| `thinking_verdicts` | 思考裁决 | 接受 / 修正 / 澄清 / 拒绝 |
+| `thinking_veto_axes` | 思考否决轴 | A1 / A2 / A3 / A4 / A5 / A6 |
+| `humanize_verdicts` | 文风判定 | 走去味 / 只登记 / 已达标 / 不适用 |
+<!-- gen:plan-contract:end -->
+
+> 本块只列**机器规则表**的字段/枚举摘要（单一机器源 `assets/contracts/plan-v1.json`）；各字段的业务语义、反例与边界见 §一/§二正文。`L2 必填判定`即 v4.14.0 起缺省逐条 FAIL 的 8 个字段（含显式否定结论也要落盘），`L1 出口`/存量豁免/字段级适用性三条降噪出口见 §2.3。
 
 ---
 
 ## 一、plan 结构 schema
 
-> 用途：把 `meta` 与 `steps[]` 的字段名 / 类型 / 必填 / 约束 / 校验项一表查全。机器上**可执行**的定义在 `scripts/checks.py`，本表是**可读描述**（二者以 `PLAN_META_REQUIRED` / `PLAN_STEP_REQUIRED` 等常量为锚）。
+> 用途：把 `meta` 与 `steps[]` 的字段名 / 类型 / 必填 / 约束 / 校验项一表查全。机器上**可执行**的规则表在 `assets/contracts/plan-v1.json`（`checks_core.py` 的 `PLAN_META_REQUIRED` / `PLAN_STEP_REQUIRED` 等为兼容常量并与之同源），本表是**可读描述**。
 
 ### 1.1 meta 顶层
 
@@ -24,8 +63,8 @@
 | 确认表 | 字符串（路径） | 否 | 任务确认表或本次确认记录 | — |
 | 验证信号 | 字符串 | 是 | 完成时的可判定信号 | `PLAN_META_REQUIRED` |
 | 复盘沉淀 | 字符串 | 否 | ≥1 条，或显式「无沉淀：理由」 | 检查项 M-1′（WARN） |
-| 入口判定 | 对象（7 字段） | 否 | 填则结构须合法 | 检查项 13 |
-| 方法选用 | 列表（每步一条） | 否 | 填则结构须合法 | 检查项 14 / 15 |
+| 入口判定 | 对象（7 字段） | L2 是（L1 出口 SKIP） | 阶段 0 第 1 步产出；缺省即逐条 FAIL（v4.14.0 起，§2.3） | 检查项 13；`_absent` |
+| 方法选用 | 列表（每步一条） | L2 是（L1 出口 SKIP） | 每步动手前的 method-judge 结论（含显式否定 `needs_tool: false`）；缺省即逐条 FAIL | 检查项 14 / 15；`_absent` |
 | 熔断状态 | 枚举（FUSE） | 否 | 缺省即「正常」 | `_check_fuse`（门禁） |
 | 决策记录 | 列表（5 字段） | 否 | 每项：决策点 / 能力类 / 依据 / 选择 / 时间 | `checks.py decide` |
 | 计划修订 | 列表（5 字段） | 否 | 每项：版本 / 触发 / 时间 / 变化 / 未变；**上限 3 条** | `checks.py revise` |
@@ -35,6 +74,8 @@
 | 用户放行 | 列表（2 字段） | 否 | 每项：时间 / 摘要（用户**原话**） | `_check_user_release` |
 | 反思重试配置 | 对象 | 否 | 最大重试次数（整数 ≥1）/ 触发条件 / 终止策略 / 退避 / 反思最低要求 | 检查项 12 |
 | 循环配置 | 对象 | 否 | 最大轮数（1..10）/ 触发条件 / 终止策略 / 退避 / `自动启用`（v4.51.0：开关＋最小步骤数＋单步重试阈值＋连续失败轮数＋单步时长阈值_ms）；步骤级用 `循环` 启用 | `_check_loop` |
+
+> ⚠️ **分层必填（机器契约 `layered_required`，v4.52.0 订正本表）**：上表「必填」列只标字段级必填；**8 个判定/登记字段**（`入口判定`、`方法选用`、`检索判定`、`作业判定`、`学习判定`、`思考判定`、`文风判定`、`清理`）在 **L2／层级不明时缺省即逐条 FAIL**（含显式否定结论也须落盘），显式 `任务层级: L1` 时经出口汇总为一条 SKIP；另两条更精确的出口（存量豁免台账 / 字段适用性白名单 3 字段）见 §2.3。`审美判据`、`知识报告` 缺省只 WARN。完整字段清单以 §〇 生成块为准。
 
 ### 1.2 steps[]（每个步骤）
 
@@ -76,6 +117,12 @@
 
 > ⚠️ 四个计量字段**一律可选**：旧行不带它们仍然合法，统计侧按「未采集」处理 ——
 > 「没测」与「测了是 0」必须可区分，否则月度健康度会把"没记"算成"很健康"。
+
+**合并步骤与单步归属**（v4.53.0 / P2-1，`aiwf.domain.trace` 单一实现）：
+- `step` 可按 `[,，、;；／/\s]+` 写成多个 id（如 `"1,2"`）。合并事件**计入覆盖**（步骤闭环 trace 自证 / 闭包）；
+- **单步计量**（loop 自动启用：`retry` 次数、连续 `outcome=fail`、`duration_ms`；完成态 `action=loop` 轮次与末轮证据）只认**恰好绑定一个 step** 的记录；合并事件不归属任何单步，避免一条事件被每个步骤各算一次；
+- 旧合并的 `action=retry|loop`、`outcome=fail|blocked` 或带 `retries`/`attempt`/`round`/`duration_ms` 的记录继续合法可读，但只计覆盖，并由判据报 **WARN「trace 合并事件归属不明」**（`mark --batch` 的合并 `action=mark…`+`outcome=ok` 行不算）；
+- **写入侧**：`checks.py trace --action retry|loop` 必须 `--step <单个 id>`，合并写法 `rc=2` 且不落盘（`--action mark` 等覆盖事件仍可合并写）。
 
 ---
 
@@ -355,7 +402,7 @@
 
 沿用本技能一贯的「诚实边界」风格：
 
-1. **本文件是镜像，不是源** —— 取值单一源是 `scripts/checks.py` 常量。本文件的表由口径守卫保证不漂移（漂移即 FAIL），但**它本身不产生规则**；删掉本文件只会让守卫少一个镜像源，不会改变任何行为。
+1. **本文件是镜像，不是源** —— 取值单一源是 `assets/contracts/plan-v1.json`（`scripts/checks_core.py` 常量为兼容导出，v4.52.0 起）。本文件的表由口径守卫保证不漂移（漂移即 FAIL），但**它本身不产生规则**；删掉本文件只会让守卫少一个镜像源，不会改变任何行为。
 2. **散文重述仍不可机器全守卫** —— `SKILL.md` 与部分 `assets/` 文档中仍存在**散文式**枚举重述（如能力四类名、档位名）。把「从任意 markdown 句子/表格里稳定提取枚举」当前提已被本技能前四轮实践证明不成立（见 `references/self-judge.md` §1 记的 14 种假绿），故这类散文重述**只靠人审**，不纳入门禁。**不得宣称本文件覆盖了全部重述。**
 3. **结构 schema 是描述，不是强制** —— §一 的字段表由 `checks.py` 的常量与检查项锚定，但「某字段业务上为何必填」属领域语义，不在本文件建模范围内。
 4. **平台门控 / 常量守卫不覆盖本文件** —— `guard_constants.py` 只校验 `scripts/` 下**跨文件同名**常量（实测本模型各枚举**无跨脚本重复**，故其 GROUPS 未因此新增登记）；本文件的同源由**口径守卫**（`checks.py skill`）承担，二者分工不同，不可互代。
