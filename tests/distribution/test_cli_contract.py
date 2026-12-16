@@ -85,7 +85,7 @@ class TestDistributionTooling(unittest.TestCase):
         specs = [
             ("guard_constants --selftest", "scripts/guard_constants.py", ["--selftest"], 0),
             ("iface_lint --check", "scripts/iface_lint.py", ["--check"], 0),
-            ("gendocs --check", "scripts/checks.py", ["gendocs", "--check"], 0),
+            ("gendocs --check", "scripts/checks.py", ["gendocs", "--check", "--skill-dir", str(support.ROOT)], 0),
             ("verify_copies --selftest", "scripts/verify_copies.py", ["--selftest"], 0),
             ("sync_copies --selftest", "scripts/sync_copies.py", ["--selftest"], 0),
             ("artifacts --selftest", "scripts/artifacts.py", ["--selftest"], 0),

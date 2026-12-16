@@ -32,11 +32,17 @@ BASE_META = {
 
 
 def run_py(args, *, cwd=None, timeout=300):
-    """子进程运行 python -u；返回 CompletedProcess（文本 utf-8）。"""
+    """子进程运行 python -u；返回 CompletedProcess（文本 utf-8）。
+
+    固定注入 PYTHONDONTWRITEBYTECODE=1：测试用的干净安装目录/工作区不得因调用 CLI 而出现
+    `__pycache__`（否则「干净安装布局」断言依赖测试执行顺序，CI 未设该环境变量时必红）。
+    """
+    env = os.environ.copy()
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
     return subprocess.run(
         [sys.executable, "-u"] + [str(a) for a in args],
         capture_output=True, text=True, encoding="utf-8", errors="replace",
-        timeout=timeout, cwd=None if cwd is None else str(cwd),
+        timeout=timeout, cwd=None if cwd is None else str(cwd), env=env,
     )
 
 
