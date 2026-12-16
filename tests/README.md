@@ -48,7 +48,7 @@ python -m unittest discover -s tests -t . -v
 ## 发布回归统一入口与补充覆盖
 
 - `python tests/release_regression.py` 顺序执行 5 项可移植门禁（仓内测试、帮助页渲染、`checks.py skill`、`gendocs --check`、`iface_lint --check`），`--out` 输出 JSON 摘要；宿主侧附加项用 `--copies-root <目录>` 与 `--external-skill <名> --external-lock <锁文件>` 追加，可选的 `ppt-master` 回归用 `--ppt-skill <目录>` 追加（缺省不跑、不影响 CI）。CI 配置见 `.github/workflows/regression.yml`（Python 3.11 / 3.12，设置 `PYTHONUTF8=1`），只跑可移植步骤，不依赖本机宿主目录。
-- `test_stdio_encoding.py` 在模拟 cp1252 控制台下验证代表性 CLI 仍能输出中文并退出 0，并静态约束所有带 `__main__` 的脚本保留 UTF-8 重配；`test_ppt_regression.py` 验证可选 PPT 回归的依赖探测与失败汇总。`release_regression.py` 为子步骤注入 `PYTHONUTF8=1` / `PYTHONIOENCODING=utf-8`。
+- `test_stdio_encoding.py` 在模拟 cp1252 控制台下验证代表性 CLI 仍能输出中文并退出 0，并静态约束所有带 `__main__` 的脚本保留 UTF-8 重配；`test_ppt_regression.py` 验证可选 PPT 回归的依赖探测与失败汇总。`release_regression.py` 为子步骤注入 `PYTHONUTF8=1` / `PYTHONIOENCODING=utf-8`。`test_verify_push.py` 覆盖推送验收器判据 3 的 `--allow-delete` 闸门四态、`--help` 与 `--selftest` 的参数暴露（默认减少仍拒、声明授权删除才放行）。
 - `tests/ppt_regression.py` 为可选的第三方 `ppt-master` 全模板/转场/对象动画回归（公开模板工作区质量检查、真实导出与交付检查），需显式 `--ppt-skill <目录>` 或 `PPT_MASTER_DIR`；只读调用，不改第三方源码与锁文件，默认输出到系统临时目录（或 `--workdir` 指定）。
 - `test_aesthetics_deep.py` / `test_kb_learn_deep.py` / `test_laya_record_deep.py` / `test_cleanup_task_deep.py` 针对四个大型外围脚本做深层分支回归（解析、判据分支、CLI 错误码、持久化与装配边界）；需要隔离进程内调用 `selftest` 的用例直接复用各自的模块自测。
 - `test_legacy_api_retirement.py` 冻结旧导入兼容层（`checks_core`/`checks_cmds`/`checks_parity`/`checks_judges`）的函数清单与内部导入点；旧 API 暂不删除，新增逻辑只进 `aiwf.*`，退役时按快照收紧。
