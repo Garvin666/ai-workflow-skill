@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import time
@@ -24,8 +25,22 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def _ensure_utf8_stdio() -> None:
+    """非 CJK Windows 控制台（如 cp1252）下也能安全打印中文摘要与失败输出。"""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
+
+_ensure_utf8_stdio()
+
+
 def build_steps(skill_dir: Path, copies_root: str | None = None,
-                external_skill: str | None = None, external_lock: str | None = None) -> list[dict]:
+                external_skill: str | None = None, external_lock: str | None = None,
+                ppt_skill: str | None = None) -> list[dict]:
     """构造待执行步骤（名称 + 命令参数，解释器由调用时注入 sys.executable）。"""
     steps = [
         {"name": "unit-tests", "argv": [str(ROOT / "tests/run_all.py")]},
@@ -41,6 +56,10 @@ def build_steps(skill_dir: Path, copies_root: str | None = None,
         steps.append({"name": "external-skill-lint",
                       "argv": [str(ROOT / "scripts/external_skill_lint.py"), "--skill", external_skill,
                                "--lock", external_lock, "--verify-lock"]})
+    if ppt_skill:
+        steps.append({"name": "ppt-regression",
+                      "argv": [str(ROOT / "tests/ppt_regression.py"), "--ppt-skill", str(ppt_skill),
+                               "--phase", "all"]})
     return steps
 
 
@@ -48,12 +67,15 @@ def run_steps(steps: list[dict], *, cwd: Path = ROOT, runner=subprocess.run,
               timeout: int = 900) -> dict:
     """逐条执行；runner 可注入以便单测。返回含 results/status 的摘要字典。"""
     results = []
+    env = os.environ.copy()
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
     for step in steps:
         cmd = [sys.executable, "-u"] + step["argv"]
         t0 = time.perf_counter()
         try:
             proc = runner(cmd, cwd=str(cwd), capture_output=True, text=True,
-                          encoding="utf-8", errors="replace", timeout=timeout)
+                          encoding="utf-8", errors="replace", timeout=timeout, env=env)
             rc = proc.returncode
             tail = ((proc.stdout or "") + (proc.stderr or ""))[-1200:]
         except Exception as exc:  # 超时/启动失败等一律记为失败（fail-closed）
@@ -78,13 +100,15 @@ def main(argv=None) -> int:
     ap.add_argument("--copies-root", help="额外校验宿主副本一致性（verify_copies --root）")
     ap.add_argument("--external-skill", help="额外校验外部技能锁（需同时给 --external-lock）")
     ap.add_argument("--external-lock", help="外部技能锁文件路径")
+    ap.add_argument("--ppt-skill", help="可选：追加运行 tests/ppt_regression.py（需 ppt-master 目录）")
     ap.add_argument("--out", help="把 JSON 摘要写入该路径")
     ap.add_argument("--list", action="store_true", help="只列出步骤不执行")
     args = ap.parse_args(argv)
     if bool(args.external_skill) != bool(args.external_lock):
         print("[FAIL] --external-skill 与 --external-lock 必须同时提供", file=sys.stderr)
         return 2
-    steps = build_steps(Path(args.skill_dir), args.copies_root, args.external_skill, args.external_lock)
+    steps = build_steps(Path(args.skill_dir), args.copies_root, args.external_skill,
+                        args.external_lock, args.ppt_skill)
     if args.list:
         for s in steps:
             print(s["name"])

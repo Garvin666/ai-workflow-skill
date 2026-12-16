@@ -30,6 +30,8 @@ from aiwf.contracts.specs import (
     REF_WHITELIST,
     SKILL_MD_BUDGET_BYTES,
     SKILL_MD_HARD_BYTES,
+    REFERENCES_BUDGET_BYTES,
+    REFERENCES_HARD_BYTES,
     SKILL_DESCRIPTION_LIMIT,
     SKILL_LINE_LIMIT,
     TEMPLATE_FIELDS,
@@ -151,6 +153,21 @@ def _check_entry_budget(skill_dir: Path) -> None:
              "（软预算只 WARN，不阻断交付）" % (detail, n - budget))
     else:
         ok("入口手册体量预算", detail)
+    # 按需分册总字节预算：软预算 WARN、硬上限 FAIL（只作用于 references/ 全部文件，含 yaml 判据集）
+    ref_files = [p for p in (skill_dir / "references").rglob("*") if p.is_file()]
+    ref_total = sum(p.stat().st_size for p in ref_files)
+    ref_detail = ("references/ %d 个文件共 %d B / 软预算 %d B（%.0f%%）/ 硬上限 %d B"
+                  % (len(ref_files), ref_total, REFERENCES_BUDGET_BYTES,
+                     100.0 * ref_total / REFERENCES_BUDGET_BYTES, REFERENCES_HARD_BYTES))
+    if ref_total > REFERENCES_HARD_BYTES:
+        fail("参考资料体量预算",
+             "%s —— 超出硬上限：分册只准增删改，禁止无限膨胀；先合并/精简再交付" % ref_detail)
+    elif ref_total > REFERENCES_BUDGET_BYTES:
+        warn("参考资料体量预算",
+             "%s —— 超出软预算：请评估是否拆分或合并重复手册（软预算只 WARN，不阻断交付）"
+             % ref_detail)
+    else:
+        ok("参考资料体量预算", ref_detail)
 
 
 # ---- 模式接口卡契约（v4.42.0；v4.52.0 / P1-2 改为契约表驱动）----

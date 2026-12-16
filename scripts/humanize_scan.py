@@ -31,6 +31,11 @@ import re
 import sys
 from collections import Counter
 
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+
 # ---------------------------------------------------------------- 保护区域
 FRONT_MATTER = re.compile(r"\A---\n.*?\n---\n", re.S)
 FENCED = re.compile(r"```.*?```", re.S)

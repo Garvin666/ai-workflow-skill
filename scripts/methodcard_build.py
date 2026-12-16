@@ -14,6 +14,11 @@ import argparse, pathlib, sys
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from methodcard_lib import TOKENS, FONTS, CARD_W, CARD_H, esc, num  # noqa: E402
 
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+
 CSS = """
 :root{
   --paper:%(paper)s; --panel:%(panel)s; --panel_blue:%(panel_blue)s;

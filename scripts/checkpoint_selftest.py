@@ -35,6 +35,11 @@ from aiwf.application.commands import cmd_checkpoint, cmd_trace
 from aiwf.validation.checkpoint import check_checkpoint
 from aiwf.validation.context import state
 
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+
 BASE_PLAN = """meta:
   任务: "检查点自测"
   工作区根: "{root}"

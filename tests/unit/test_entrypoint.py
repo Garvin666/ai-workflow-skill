@@ -35,6 +35,25 @@ class TestEntryBudget(unittest.TestCase):
             self.assertEqual(self.levels(entry)["入口手册体量预算"], equal)
             self.assertEqual(self.levels(entry + "x")["入口手册体量预算"], over)
 
+    def test_references_budget_boundaries(self):
+        """references 总量：软预算 WARN、硬上限 FAIL（与入口体量同构）。"""
+        base = sum(p.stat().st_size for p in self.refs.rglob("*") if p.is_file())
+        big = self.refs / "big.md"
+        cases = (
+            (specs.REFERENCES_BUDGET_BYTES - base, "OK"),
+            (specs.REFERENCES_BUDGET_BYTES - base + 1, "WARN"),
+            (specs.REFERENCES_HARD_BYTES - base, "WARN"),
+            (specs.REFERENCES_HARD_BYTES - base + 1, "FAIL"),
+        )
+        for size, expected in cases:
+            with self.subTest(size=size):
+                big.write_bytes(b"x" * size)
+                self.assertEqual(self.levels(self.entry)["参考资料体量预算"], expected)
+        self.assertIn("参考资料体量预算", self.levels(self.entry))
+        self.assertEqual([k for k, v in self.levels(self.entry).items()
+                          if k == "参考资料体量预算"],
+                         ["参考资料体量预算"])
+
     def test_reject_long_description_and_lines(self):
         for desc in ("x" * (specs.SKILL_DESCRIPTION_LIMIT + 1),
                      ">\n" + ("  " + "x" * 80 + "\n") * 5):

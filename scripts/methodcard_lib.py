@@ -13,6 +13,12 @@
 from __future__ import annotations
 import re
 from functools import lru_cache
+import sys
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 # ============================================================
 # 1. 设计令牌（s2 定稿，来源：token-samples.txt 四图采样 + 目视校正）

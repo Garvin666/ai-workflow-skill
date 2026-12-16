@@ -34,6 +34,10 @@ class TestReleaseRegression(unittest.TestCase):
                                external_skill="ppt-master", external_lock="../lock.json")
         self.assertEqual([s["name"] for s in steps][-2:], ["verify-copies", "external-skill-lint"])
         self.assertIn("--verify-lock", steps[-1]["argv"])
+        steps = rr.build_steps(Path("E:/demo/skill"), ppt_skill="C:/tools/ppt-master")
+        self.assertEqual(steps[-1]["name"], "ppt-regression")
+        self.assertIn("--ppt-skill", steps[-1]["argv"])
+        self.assertIn("C:/tools/ppt-master", steps[-1]["argv"])
 
     def test_run_steps_marks_failure_and_exception(self):
         buf = io.StringIO()

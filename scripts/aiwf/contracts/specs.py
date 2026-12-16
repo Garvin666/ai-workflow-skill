@@ -126,6 +126,10 @@ CATEGORY_SOURCES = ("SKILL.md", "references/*.md", "assets/*.md", "assets/*.yaml
 # v5.0.1 拆分后约 7 KiB，预算只计固定入口。超软预算 WARN，超硬上限 FAIL。
 SKILL_MD_BUDGET_BYTES = 10 * 1024
 SKILL_MD_HARD_BYTES = 16 * 1024
+# v5.0.2 后续：按需分册总字节软预算（超软 WARN / 超硬 FAIL，口径与入口体量同构）。
+# 预算按实测 2026-12-16 references/ 共有 61 个文件约 1.17 MB 设定上限，只防无限膨胀。
+REFERENCES_BUDGET_BYTES = 1536 * 1024
+REFERENCES_HARD_BYTES = 2048 * 1024
 SKILL_DESCRIPTION_LIMIT = 350
 SKILL_LINE_LIMIT = 500
 STAGE2_STEP_RE = re.compile(r"方案评审|候选方案|方案对比|对比表|备选方案")

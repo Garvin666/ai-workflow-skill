@@ -34,6 +34,11 @@ import sys
 import tempfile
 import xml.etree.ElementTree as ET
 
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+
 TOL = 2.0
 SVG_NS = "http://www.w3.org/2000/svg"
 

@@ -43,6 +43,11 @@ import pathlib
 import sys
 import xml.etree.ElementTree as ET
 
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+
 PX_TO_PT = 72.0 / 96.0          # CSS px(96dpi) → PDF pt
 TOL_PT = 1.5
 
