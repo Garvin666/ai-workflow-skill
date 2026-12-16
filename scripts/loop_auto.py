@@ -3,14 +3,15 @@
 # 名称：loop_auto.py
 # 用途：按 trace 硬事实推导「哪些步骤应启用步骤级 loop」，输出可粘贴的 YAML 片段
 # 适用场景：长任务/大工作量执行中，某步反复失败或多轮重试仍未达标时；改判据后回归
-# 仓库链接：https://github.com/Garvin666/ai-workflow-tools
+# 作者：ai-workflow 自研（loop 自动启用验证 2026-12-05）
+# 仓库：https://github.com/Garvin666/ai-workflow-tools/blob/main/scripts/loop_auto.py
 """loop 自动启用的**建议器**（v4.51.0）。
 
 定位：`checks.py plan` 的 `_check_loop` 负责**发现**（命中即 WARN）；本脚本负责
 **给出可直接落地的配置片段**。它**不写 plan.yaml** —— 计划是人与人审的契约，
 脚本自动改计划等于绕过规划环节；而且 plan.yaml 带大量注释，YAML 往返序列化会全部丢掉。
 
-判定口径与 `checks_core._loop_trigger_hits` **同源**（直接 import，不复制阈值），
+判定口径直接取自 `aiwf.domain.trace.loop_trigger_hits`（直接 import，不复制阈值），
 避免「同一物理量两处常量」。
 
 用法：
@@ -29,14 +30,14 @@ _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 
-from checks_core import (  # noqa: E402
-    LOOP_AUTO_KEY,
-    LOOP_EXEMPT_KEY,
-    LOOP_KEY,
-    _loop_auto_cfg,
-    _loop_trigger_hits,
-    _read_trace_records,
-    _task_dir,
+from aiwf.contracts.specs import (  # noqa: E402
+    LOOP_AUTO_KEY, LOOP_EXEMPT_KEY, LOOP_KEY,
+)
+from aiwf.domain.plan_helpers import (  # noqa: E402
+    _loop_auto_cfg, _task_dir,
+)
+from aiwf.domain.trace import (  # noqa: E402
+    loop_trigger_hits, read_records,
 )
 
 
@@ -50,7 +51,7 @@ def scan(plan_path: Path) -> list[dict]:
     meta = obj.get("meta") or {}
     steps = [s for s in (obj.get("steps") or []) if isinstance(s, dict)]
     auto = _loop_auto_cfg(meta.get("循环配置"))
-    recs = _read_trace_records(_task_dir(plan_path) / "trace.jsonl")
+    recs = read_records(_task_dir(plan_path) / "trace.jsonl")
     covered = {str(s.get("id", "?")) for s in steps if s.get(LOOP_KEY)}
     exempt = {str(s.get("id", "?")) for s in steps
               if isinstance(s.get(LOOP_EXEMPT_KEY), str) and str(s.get(LOOP_EXEMPT_KEY)).strip()}
@@ -62,7 +63,7 @@ def scan(plan_path: Path) -> list[dict]:
         sid = str(s.get("id", "?"))
         if sid in covered or sid in exempt or sid in done:
             continue
-        hits = _loop_trigger_hits(recs, sid, auto, len(steps))
+        hits = loop_trigger_hits(recs, sid, auto, len(steps))
         if hits:
             out.append({"id": sid, "reasons": hits,
                         "验证方式": s.get("验证方式", ""),

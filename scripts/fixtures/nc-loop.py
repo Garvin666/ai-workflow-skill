@@ -13,8 +13,8 @@ SCRIPTS = Path(__file__).resolve().parents[1]
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
-from checks_core import _validate_loop_block, results  # noqa: E402
-from checks_judges import _check_loop  # noqa: E402
+from aiwf.domain.plan_helpers import _validate_loop_block  # noqa: E402
+from aiwf.validation.loop import check_loop  # noqa: E402
 
 GOOD = {"达标信号": "python -m pytest tests/test_x.py -q", "最大轮数": 3}
 
@@ -54,8 +54,7 @@ def main() -> int:
         steps = [{
             "id": 1, "状态": "完成", "循环": {"达标信号": "python -m pytest -q", "最大轮数": 2},
         }]
-        results.clear()
-        _check_loop(meta, steps, plan)
+        results = [d.as_tuple() for d in check_loop(meta, steps, plan)]
         st = next((s for s, item, _ in results if "循环配置 合法" in item), "(缺该项)")
         missed += not expect("完成态无 trace 被抓", st, "FAIL")
 

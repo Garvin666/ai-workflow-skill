@@ -480,22 +480,22 @@ def main() -> int:
     sub = ap.add_subparsers(dest="cmd")
 
     p = sub.add_parser("files", help="目录概览：文件数/总大小/按扩展名分布/大文件")
-    p.add_argument("path")
+    p.add_argument("path", help="要扫描的目录路径")
     p.add_argument("--top", type=int, default=15, help="每类展示条数（默认 15）")
 
     p = sub.add_parser("big", help="列出超过阈值的大文件")
-    p.add_argument("path")
-    p.add_argument("--top", type=int, default=15)
+    p.add_argument("path", help="要扫描的目录路径")
+    p.add_argument("--top", type=int, default=15, help="最多列出多少个大文件，默认 15")
     p.add_argument("--min-mb", type=float, default=50, help="最小体积 MB（默认 50）")
     p.add_argument("--no-skip", "--legacy-skip", dest="no_skip", action="store_true",
                    help="按 v2.4.2 旧口径：只跳过 .git/__pycache__（即包含 .venv/node_modules 等依赖目录）")
 
     p = sub.add_parser("find", help="跨文件正则检索（DuckDB read_text，防 OOM 预过滤）")
-    p.add_argument("path")
+    p.add_argument("path", help="要扫描的目录路径")
     p.add_argument("--pattern", required=True, help="正则（DuckDB regexp_matches 语法）")
     p.add_argument("--glob", help="glob 模式，逗号分隔多个；默认扫全部文本扩展名。注意 DuckDB 不支持 {a,b} 花括号")
-    p.add_argument("--ignore-case", action="store_true")
-    p.add_argument("--max-hits", type=int, default=MAX_ROWS_DEFAULT)
+    p.add_argument("--ignore-case", action="store_true", help="正则匹配时忽略大小写")
+    p.add_argument("--max-hits", type=int, default=MAX_ROWS_DEFAULT, help="限制返回的命中条数")
     p.add_argument("--files-only", action="store_true", help="只列命中文件与命中数（仍受 --max-object-size 约束）")
     p.add_argument("--with-line", action="store_true",
                    help="展开到「文件:行号:内容」（旧默认，内存随行数增长）；默认仅返回命中文件名（内存有界）")
@@ -505,11 +505,11 @@ def main() -> int:
                    help="最多扫描文件数，超过截断；0=不限制（--max-object-size 0 与 --max-files 0 同时设置才回到旧版 glob 路径）")
 
     p = sub.add_parser("sql", help="对 JSON/CSV/Parquet 直接跑 SQL（零导入）")
-    p.add_argument("query")
+    p.add_argument("query", help="DuckDB SQL 查询语句，含空格时请加引号")
     p.add_argument("--cwd", help="切换工作目录后再执行（便于写相对路径）")
-    p.add_argument("--max-rows", type=int, default=MAX_ROWS_DEFAULT)
-    p.add_argument("--json", action="store_true")
-    p.add_argument("--out")
+    p.add_argument("--max-rows", type=int, default=MAX_ROWS_DEFAULT, help="限制查询结果的行数")
+    p.add_argument("--json", action="store_true", help="以 JSON 对象数组输出查询结果")
+    p.add_argument("--out", help="结果文件路径，缺省写到标准输出")
 
     args = ap.parse_args()
     if args.selftest:

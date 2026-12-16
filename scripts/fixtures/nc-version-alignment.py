@@ -15,8 +15,8 @@ from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS))
-import checks_core as core   # noqa: E402
-import checks                # noqa: E402
+from aiwf.validation.context import state as core   # noqa: E402
+from aiwf.application import check_skill as checks  # noqa: E402
 
 LABEL = "版本三处对齐"
 FM_TMPL = "---\nname: fixture\ndescription: 夹具技能\nversion: {v}\n---\n"

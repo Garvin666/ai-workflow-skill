@@ -100,6 +100,15 @@ def _const_str(node):
     return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
 
 
+def _has_help(node) -> bool:
+    """静态识别有可见正文的帮助文本，不调用被扫描的代码。"""
+    if isinstance(node, ast.JoinedStr):
+        return any((_const_str(part) or "").strip() for part in node.values)
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod):
+        return bool((_const_str(node.left) or "").strip())
+    return bool((_const_str(node) or "").strip())
+
+
 def _scan_parser_ast(tree) -> dict:
     """从一棵 AST 收集 argparse 接口面：description / 子命令 / 参数 / 缺 help 的参数。"""
     descs, subcmds, args, nohelp = [], [], [], []
@@ -118,11 +127,12 @@ def _scan_parser_ast(tree) -> dict:
             if not node.args:
                 continue
             arg = _const_str(node.args[0])
-            if not arg or not arg.startswith("-"):
+            if not arg:
                 continue
-            args.append(arg)
+            if arg.startswith("-"):
+                args.append(arg)
             kws = {kw.arg: kw for kw in node.keywords}
-            if "help" not in kws or _const_str(kws["help"].value) in (None, ""):
+            if "help" not in kws or not _has_help(kws["help"].value):
                 nohelp.append(arg)
         elif name == "add_parser":
             if node.args:
@@ -201,7 +211,7 @@ def scan_all(scripts_dir: Path = SCRIPTS_DIR) -> dict:
     """扫描**公开 CLI**（仅顶层 `scripts/*.py`）—— v4.52.0 / P1-3 口径三分。
 
     · 需编译的全部模块 = `scripts/**/*.py`（递归，由 `checks.py skill` 负责）
-    · 公开 CLI = 本函数 / C1–C5 / ops.md 与 SKILL.md 登记表只判**顶层** `*.py`；
+    · 公开 CLI = 本函数 / C1–C5 / ops.md 与 workflow-index.md 登记表只判**顶层** `*.py`；
       `scripts/aiwf/**` 是内部包模块，刻意不进 C1–C5 射程（不是遗漏，不得因此补登记）
     · 仅测试夹具 = `fixtures/`（不扫、不登记）
     """
@@ -218,7 +228,10 @@ def _check_docs(skill_root: Path):
     sm = SKILL_DOC if skill_root == SKILL_ROOT else skill_root / "SKILL.md"
     ops_text = ops.read_text(encoding="utf-8") if ops.exists() else ""
     sm_text = sm.read_text(encoding="utf-8") if sm.exists() else ""
-    return ops_text, sm_text
+    index = "references/workflow-index.md"
+    path = skill_root / index
+    reachable = f"`{index}`" in sm_text and path.is_file()
+    return ops_text, path.read_text(encoding="utf-8") if reachable else ""
 
 
 def check(skill_root: Path = SKILL_ROOT) -> list:
@@ -253,13 +266,13 @@ def check(skill_root: Path = SKILL_ROOT) -> list:
                     "未登记：%s" % ",".join(sorted(unreg)) if unreg
                     else "根路径参数 %d 类均已登记" % len(ROOT_PARAMS)))
 
-    # C3b 参数带 help（存量欠账：首版判 WARN，不阻断。门槛待补完后再议，不预设时间表）
+    # C3b 参数带 help（含位置参数，v5.0.2 起缺失即阻断）
     nohelp = []
     for n, i in infos.items():
         for a in i.get("args_without_help", []):
             nohelp.append("%s%s" % (n, a))
-    results.append(("WARN" if nohelp else "OK", "C3b 参数带 help",
-                    ("缺 help %d 处（存量欠账）：%s%s" % (
+    results.append(("FAIL" if nohelp else "OK", "C3b 参数带 help",
+                    ("缺 help %d 处：%s%s" % (
                         len(nohelp), ",".join(nohelp[:6]), " …" if len(nohelp) > 6 else ""))
                     if nohelp else "全部参数带 help"))
 
@@ -283,9 +296,9 @@ def check(skill_root: Path = SKILL_ROOT) -> list:
     if miss_ops:
         bad.append("ops.md 缺 %s" % ",".join(sorted(miss_ops)))
     if miss_sk:
-        bad.append("SKILL.md 缺 %s" % ",".join(sorted(miss_sk)))
+        bad.append("入口命令索引缺 %s" % ",".join(sorted(miss_sk)))
     results.append(("FAIL" if bad else "OK", "C5 文档两处登记",
-                    "；".join(bad) if bad else "%d 个脚本在 ops.md 与 SKILL.md 均有登记" % len(infos)))
+                    "；".join(bad) if bad else "%d 个脚本在 ops.md 与入口命令索引均有登记" % len(infos)))
     return results
 
 

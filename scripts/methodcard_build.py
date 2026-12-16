@@ -285,7 +285,7 @@ def export_pdf(html_path: pathlib.Path, pdf_path: pathlib.Path):
 
 def main():
     ap = argparse.ArgumentParser(description="methodcard 组装器")
-    ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--selftest", action="store_true", help="使用临时样例验证方法卡片生成流程")
     args = ap.parse_args()
     if args.selftest:
         # 自检：组装一个最小卡并断言结构

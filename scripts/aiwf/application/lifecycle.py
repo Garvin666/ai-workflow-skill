@@ -38,15 +38,15 @@ _result_line = _vengine.result_line
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """命令行参数树（与 v4.54.0 既有子命令/选项/默认值逐字一致）。"""
+    """命令行参数树（沿用既有子命令、选项和默认值，v5.0.2 补齐帮助文本）。"""
     ap = argparse.ArgumentParser(description="ai-workflow 自检工具")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     p = sub.add_parser("skill", help="技能自身完整性自检")
-    p.add_argument("--skill-dir", default=str(DEFAULT_SKILL_DIR))
+    p.add_argument("--skill-dir", default=str(DEFAULT_SKILL_DIR), help="技能根目录，包含 SKILL.md、references 和 assets")
 
     p = sub.add_parser("gendocs", help="契约表 → 文档生成块（SKILL.md 模式索引 / data-model 契约摘要，幂等）")
-    p.add_argument("--skill-dir", default=str(DEFAULT_SKILL_DIR))
+    p.add_argument("--skill-dir", default=str(DEFAULT_SKILL_DIR), help="技能根目录，包含 SKILL.md、references 和 assets")
     p.add_argument("--check", action="store_true", help="只比对不写盘（漂移 rc=1）")
 
     p = sub.add_parser("visibility", help="技能可见性双开关比对（防假复位 / 跨数据家不一致，只 WARN）")

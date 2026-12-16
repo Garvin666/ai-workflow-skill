@@ -1,6 +1,6 @@
 # AI Workflow（ai-workflow）
 
-AI 标准化多阶段工作方法论 —— 一套「流程编排 + 机器可校验门禁」的自研技能（当前版本 **v5.0.0**）。
+AI 标准化多阶段工作方法论 —— 一套「流程编排 + 机器可校验门禁」的自研技能（当前版本 **v5.0.2**）。
 
 它不只是一个提示词模板：每个阶段都有对应的**机器判据**（自检、口径守卫、出站扫描、独立验收），流程产物（计划、决策、履历）全部落盘留痕，可审计、可回归。
 
@@ -42,6 +42,8 @@ AI 标准化多阶段工作方法论 —— 一套「流程编排 + 机器可校
 - **科研模式**（v4.23.0；**v4.35.0 增第三通道**）：面向**一次完整科研活动**（从选题到投稿，或其中任一阶段）的产出结构 —— **研究者本人**角色契约 R-a–R-d（结论强度 ≤ 证据强度 / 主张与证据分离 / 阴性结果如实登记 / gap 有出处）＋ **七阶段结构 R0–R6**（选题与创新点 → 调研与查重 → **文献精读** → 实验与数据 → 分析与结论 → 撰写与绘图 → 自审与投稿），核心是**「两层 + 三域」双轴分界**，配产出义务 N1–N6 与自检 10 项（承 R2 的 6 项 ＋ 全链新增 4 项）。**R2「文献精读」即原文献阅读模式**（完整契约仍在 `references/literature-reading-mode.md`，本模式**只引用不重述**），并**把证据档 A/B/C/D 升格为贯穿全链的全局纪律**（定义仍以该文件 §5 为**唯一口径源**）；**R5 的图走三条通道**（分界＝**编码方式**）：**数据图**＝轴编码数值、**示意图**＝结构编码关系，两者走**已接入的**外部技能 `diagram-design`（示意图**另叠** `diagram-mode` 的 P0–P4）；**v4.35.0 新增第三通道「方法原理卡片」**＝**讲解编码理解** —— 把「某方法一步怎么算」讲成一页（五区版式 ＋ 装配/导出/几何自检三件套），**不是一张图而是一页讲解**，与数据图/示意图相邻但不相交，契约见 `references/method-card-mode.md`。配图规范见手册 §7.11，**不新造流程**。**不新增 plan 字段、judge 与机器判据**（识别是启发式），手册见 `references/research-mode.md`。
 - **PPT 模式**（v4.25.0）：面向**演示文稿产出**（生成 / 美化 / 填原生模板 / 改原生 pptx / 造可复用模板 / 导出演示视频）的**产出结构与验收契约** —— **演示作者**角色契约 Y-a–Y-d ＋ **五段结构 Y0–Y4**（定需求 → 选路由 → 定盘 → 出页 → 机器门与交付），核心是**可验层 / 判断层分界**，配产出义务 E1–E6、**设计原则 27 条**（4 组：版式基底 / 信息结构 / **图形技法（14 条 —— 指向「画面更美观更饱满」）** / 演示与交付，判断层工作标准）与自检 9 项；**PPT 文案**走本仓同一去味口径（第七物理量），改写手法可参考外部技能 `humanizer`。⚠️ **它不承担执行过程**：执行整体交第三方技能 `ppt-master`（其自身即完整路由工作流），本仓**逐段映射、不复刻其步骤**；机器验收**借用其自带校验器**（只要求「跑并出示」），**不新增 plan 字段、judge 与机器判据**（识别是启发式）。手册见 `references/ppt-mode.md`；其来源 / 许可 / 安装形态 / 账本见 `references/external-skills.md`（**两侧不重述**）。
 - **讨论模式**（v4.51.3）：动手前的**人机共同收敛通道** —— **讨论者**角色契约 ＋ **五段结构 DM0–DM4**（定题 → 立事实 → 展开候选 → 对比裁决 → 结论交接），核心是**六个独立模式中唯一带「暂停执行」语义**：进入期间只讨论、只写讨论类文档，**不得改代码 / 配置 / 既有文件，不得跑改变仓库状态的命令**。三条触发判据 T-a（需求含糊）/ T-b（方案实质分歧）/ T-c（高代价或不可逆岔路）＋ 显式口令；**命中即自动进入**但须报入口并给逃生门。边界为三条硬义务 DM-N1–N3，机器兜底 `scripts/discussion_guard.py`（只判路径与形态，四码退出，判不出「把实现写进 .md」）。退出走 E1–E3（结论达成 / 用户中止 / 触界转出），**退后不得自行续跑**、须回阶段 1 出确认表。**不新增 plan 字段、不新增 judge、不改任务分层判据**；契约见 `references/discussion-mode.md`。
+- **v5.0.2** 为脚本和位置参数补齐命令帮助，C3b 缺失即失败。命令、计划读写与口径校验迁入 `aiwf.application`。之前的 Python 导入路径继续可用。
+- **v5.0.1** 将入口细则拆到 `references/workflow-*.md`，按阶段读取。脚本登记见 `references/workflow-index.md`。新增代码直接引用 `aiwf`，旧入口限兼容。外围回归随 `python tests/run_all.py` 执行。
 - **五层架构收口与仓内测试**（v5.0.0 / 架构评估 V5）：`aiwf/` 分层包 30 模块定稿 —— `contracts`（契约/诊断/常量 `specs.py`）← `domain`（`artifacts` / `category_decl` / `numeric` / `plan_helpers` / `scope` / `trace`）← `validation`（`absent` / `checkpoint` / `content` / `context` / `engine` / `entry` / `loop` / `package` / `plan_rules` / `skill_rules` / `verdicts`：判据统一返回 `list[Diagnostic]`，`engine` 是诊断落地/渲染唯一出口）← `application`（`docgen` / `check_plan` / `check_skill` / `lifecycle`）← 薄入口 `checks.py`（仅分派 + 兼容转出；`check_skill` 的跨层回调由入口注入，缺省 `TypeError` fail-closed）。`scripts/artifacts.py` 统一解析实现在 `aiwf.domain.artifacts`；全局运行态（`results` 等）收进 `validation.context.RunState` 单例；`checks_core` 保留全部旧名兼容导出。新增仓内 `tests/`（`unit/` 单元＋`distribution/` 分发级，`tests/run_all.py`，60 用例；不在分发白名单）；干净安装目录逐个子命令可运行；工具仓独立运行配套（`scripts/aiwf/{contracts/specs,domain/{numeric,scope}}.py`、`scripts/judges.json`、`assets/thinking-gold.yaml`）使 `gate.py` / `homework_model.py` / `thinking_model.py` 可脱离母本自证；最小 venv 分组实测 core/office/data/graphics 全通过。
 - **内容判据进 validation ＋ 干净安装收口**（v4.54.0 / P1-3 收尾）：新增 `scripts/aiwf/validation/content.py`，把审美判据（检查项 22）与文风判据（检查项 26）的编排主体（含 `aesthetic_css_deliverables` 与缺省分档注入点）从 `checks_judges.py` 迁入 validation 层并返回 `list[Diagnostic]`；`checks_judges._check_aesthetic` / `_check_humanize` 保留同名委托包装（规则、分支顺序、文案与迁移前逐字一致），子进程调用直走 `aiwf.adapters.tools`；包模块清单 18 → 19 模块。**干净安装验收**（按分发器白名单构造目录、在目录外跑 CLI）：暴露 4 条 `tasks/`、`_archive/` 历史档案引用在分发集外解析不到（103/104），在 `checks_core.REF_WHITELIST` 精确登记（不加 `tasks/` 前缀）后干净安装目录达 **104/104**；删包内嵌套模块后自检必须失败（rc=1）。
 - **架构评估续作**（v4.53.0 / P1-3 其余 + P2）：`checks_judges.py` 按 `validation/` 拆分（`aiwf.validation.{absent,entry,checkpoint,loop}` 判据返回诊断列表，`DiagnosticCollector` 按序收集并转发；审美/文风子进程工具入 `aiwf.adapters.tools`）；`aiwf.domain.trace` 统一 trace 归属语义（合并步骤事件只计覆盖，`retry/loop` 单步计量只认单步绑定；旧合并计量事件 WARN「归属不明」，写入侧 `checks.py trace --action retry|loop` 拒绝多步 rc=2）；`gate.py` 改从零依赖小模块 `scripts/aiwf/domain/scope.py` 加载范围常量（不再加载整个 `checks.py`）；`setup_env.ps1` 依赖分四组（`-Group core|office|data|graphics|all`，`-DryRun` 只打印不落盘）；跨文件同 AST 算法函数去重（`softmax` / `sha256` 收口 `scripts/aiwf/domain/numeric.py`）；新增包模块清单判据（`assets/contracts/aiwf-package.json` 双向对账，占位 __init__.py 缺失也 FAIL）。
@@ -51,7 +53,7 @@ AI 标准化多阶段工作方法论 —— 一套「流程编排 + 机器可校
 - 项目 Git 开发规范：`main` 只放稳定可运行版，新功能与新增模块走 `dev`，并行实验各建 `exp-xxx`；commit 注释类型取自手册枚举，机器校验 `scripts/git_check.py`。
 - **外部技能簇**（v4.16.0 建；**v4.26.0 起「四上游」、v4.30.0 起五上游、v4.33.0 起六上游**）：**上游一** 技能库根下 mattpocock vendored 的 24 个第三方 MIT 技能（扁平外挂、不属本体），其 User-invoked / Model-invoked 分类与「何时该调」见 `references/external-skills.md`；**上游二** `ppt-master`（AI 演示文稿生成路由工作流，**目录联接、零拷贝、不打补丁**）；**上游三** `humanizer`（去 AI 味的**改写手法**资源，**扁平外挂、复制安装**；⚠️ 判定仍在本仓第七物理量，不另立判据）；**上游四** `hairline-create`（等距线稿**风格的产物生成器**，**扁平外挂、复制安装、零补丁**；其**原则侧已分档折进审美判据集的 H 层**，不另立判定）；**上游五** `archify`（单文件 HTML **图示渲染器**：架构／工作流／时序／数据流／状态机五类，**扁平外挂、复制安装、零补丁**；只作**产物层的一个实现**、不引判据；其产物链在本机**会话内受阻、会话外可绕**，图类任务产 HTML 走该手册 §二「默认豁免（图示例外）」）；**上游六** `diagram-design`（自包含 HTML ＋ 内联 SVG 的**编辑型图表技能**，45 类型；**扁平外挂、复制安装、零补丁**；只作**产物层的一个实现**、不引判据，与 `diagram-mode` 是「**契约层 ↔ 引擎层**」关系）。机器检查用 `scripts/external_skill_lint.py`（缺省遍历 `.vendor/*.lock.json`），不走本体的 `checks.py skill`。
 - 机器门禁：
-  - `checks.py`：技能自检 / 计划校验 / Anti-drop 对账 / 熔断门禁（内部模块 `checks_core` / `checks_parity` / `checks_judges` / `checks_cmds`）
+  - `checks.py`：技能自检 / 计划校验 / Anti-drop 对账 / 熔断门禁（直接调用 aiwf，checks 系列旧名供兼容导入）
   - `gate.py`：删改既有文件**之前**的运行时闸门，范围判定与风险判定分离，fail-closed
   - `guard_constants.py`：跨模块常量同源守卫
   - `outbound_scan.py`：外发内容脱敏扫描
@@ -135,13 +137,13 @@ PY="$HOME/.workbuddy/binaries/python/envs/ai-workflow/Scripts/python.exe"
 
 ```
 ai-workflow/
-├── SKILL.md                  # 主手册（流程阶段 / 纪律 / 核心命令，技能入口）
+├── SKILL.md                  # 技能入口（红线、阶段路由、模式索引与熔断）
 ├── Ledger.md                 # 版本台账（版本链与逐条变更登记）
 ├── README.md
 ├── .gitattributes
 ├── .gitignore
 ├── scripts/                  # 48 个可执行脚本（45 .py + 1 .js + 2 .ps1）+ 3 个 JSON 数据文件 + fixtures/
-│   ├── checks.py             # 自检入口（内部模块：checks_core / checks_parity / checks_judges / checks_cmds）
+│   ├── checks.py             # 自检入口（命令行运行无需 checks_* 兼容模块）
 │   ├── gate.py               # 运行时闸门（范围判定 × 风险判定，fail-closed）
 │   ├── guard_constants.py    # 跨模块常量同源守卫
 │   ├── outbound_scan.py      # 出站脱敏扫描（含用户名路径 → FAIL）
@@ -151,7 +153,7 @@ ai-workflow/
 │   ├── external_skill_lint.py# 外部技能簇检查（不走 checks.py skill）
 │   ├── cleanup_task.py       # 任务产物清理（删前 sha256 快照；保护清单取自 plan --json，v4.51.4）
 │   ├── artifacts.py          # 交付物统一解析与 aiwf-artifacts/1 清单（v4.51.4）
-│   ├── aiwf/                 # 分层包（v5.0.0，30 模块）：contracts（契约/诊断/specs 常量源）/ domain（artifacts/category_decl/numeric/plan_helpers/scope/trace）/ validation（absent/checkpoint/content/context/engine/entry/loop/package/plan_rules/skill_rules/verdicts）/ application（docgen/check_plan/check_skill/lifecycle）/ adapters（tools）
+│   ├── aiwf/                 # 分层包（v5.0.2，33 模块）：contracts（契约/诊断/specs 常量源）/ domain（artifacts/category_decl/numeric/plan_helpers/scope/trace）/ validation（absent/checkpoint/content/context/engine/entry/loop/package/plan_rules/skill_rules/verdicts）/ application（docgen/check_plan/check_skill/lifecycle/commands/plan_io/parity）/ adapters（tools）
 │   ├── diagram_export.py     # 图表三通道导出（svg 走上游 / pdf-png 本器，v4.34.0）
 │   ├── check_vector_export.py# 投稿级矢量件检查（零 Type3 / 字体嵌入 / 单页，v4.34.0）
 │   ├── methodcard_lib.py     # 方法原理卡片·零件库（令牌＋10 副图＋公式转路径，v4.35.0）
@@ -196,5 +198,5 @@ ai-workflow/
 - **推送不是 `git push`**：技能仓推的是**文件内容**（`push_ontology.py` 走 `api.github.com` Git Data API + `base_tree` 增量），不是提交历史，故本地 `dev` 与远端 `main` 的历史分叉不构成障碍，也不需要 force push。
   ⚠️ **由此产生的必然现象（别当成缺陷）**：同一条改动会在两边各留一个**提交号不同**的 commit —— 本地 `git commit` 用你的 git 身份（作者邮箱 `…@users.noreply.github.com`），远端那条由 API 以 token 账号身份**新建**（邮箱不同、晚数十秒、parent 是远端上一条），message 相同而 `sha` 必然不等。实测：本地 `9b9450a` ↔ 远端 `c99e772`，同一条 `chore(privacy)`，**内容完全相同、sha 不同**。因此 `git log` 条数与 GitHub 网页对不上（如 `dev` 101 条 vs 远端 139 条）**属正常** —— 同一件活儿记了两套账，不是谁落后谁。**判断两边是否同步只看内容**（`verify_push.py` 的逐文件 blob sha 比对），不看提交号；本地历史也**不是**远端历史的超集，别拿它做 `blame` 或「回滚到某个远端版本」。
 - **分支约定**：`main` 只放稳定可运行版；新功能走 `dev`，并行实验各建 `exp-xxx`；commit 注释类型取自 `references/git-conventions.md` 枚举，机器校验见 `scripts/git_check.py`。
-- **门禁口径**：`checks.py skill` 的计数与阈值是**版本相关的状态量**，跨版本不可直接相减；改判据须先量影响面，**不为消 FAIL 改判据、更不为消红改口径**。当前 v5.0.0 基线为 **通过 104/104，FAIL=0，SKIP=0，WARN=0**（`checks.py skill` 末行自报；v5.0.0 未增判据数：本轮为架构收口与测试化，新旧判据输出与既有 117 份存量计划回归逐字一致；较 v4.52.0 的 103/103 多 1 项包模块清单对账，于 v4.53.0 加入）。计数随判据增减而变（每新增一个脚本通常 +1 项），**横比无意义、纵比须同版本**。
+- **门禁口径**：`checks.py skill` 的计数与阈值是**版本相关的状态量**，跨版本不可直接相减；改判据须先量影响面，**不为消 FAIL 改判据、更不为消红改口径**。历史 v5.0.0 基线为 **通过 104/104，FAIL=0，SKIP=0，WARN=0**（`checks.py skill` 末行自报；v5.0.0 未增判据数：本轮为架构收口与测试化，新旧判据输出与既有 117 份存量计划回归逐字一致；较 v4.52.0 的 103/103 多 1 项包模块清单对账，于 v4.53.0 加入）。计数随判据增减而变（每新增一个脚本通常 +1 项），**横比无意义、纵比须同版本**。
 - **平台限制**：技能面向 Windows / Git Bash 环境；`setup_env.ps1` 依赖 Windows PowerShell 5.1（脚本注释为 ASCII-only，因为 5.1 按 ANSI/cp936 读文件，非 ASCII 注释会吞掉下一行代码）。

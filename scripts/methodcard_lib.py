@@ -477,7 +477,7 @@ def _selftest():
 def main():
     import argparse
     ap = argparse.ArgumentParser(description="methodcard_lib 自检")
-    ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--selftest", action="store_true", help="运行方法卡片公共解析函数的内置测试")
     args = ap.parse_args()
     if args.selftest:
         return _selftest()

@@ -2,7 +2,7 @@
 """[自研工具] aiwf.contracts.specs —— 判据常量单一事实源（v5.0.0）。
 
 从 `scripts/checks_core.py` 常量块下沉而来（不复制第二份字面量）：
-  · `checks_core.py` 仍在模块顶层 `from aiwf.contracts.specs import *` 转出，
+  · `checks_core.py` 按 v5.0.0 兼容名单显式转出，
     既有 `from checks_core import *` / 显式导入面保持不变；
   · 下划线名字（声明块标记、单元格正则）由 `checks_core` 显式 import 同名转出。
   · `results`（诊断累积列表）与 `VALID_TRACE_OUTCOMES`（依赖 `aiwf.domain.trace`）
@@ -123,20 +123,11 @@ _DECL_END = "<!-- ai-workflow:category-decl:end -->"
 _SEP_CELL = re.compile(r"^:?-{2,}:?$")
 _BARE_CELL = re.compile(r"^[A-Za-z][A-Za-z0-9_\-]{0,20}$")
 CATEGORY_SOURCES = ("SKILL.md", "references/*.md", "assets/*.md", "assets/*.yaml")
-# 入口手册体量预算（v4.19.0）：**软预算**，只报 WARN、永不 FAIL。
-#   为什么是软预算：体量偏大属「可维护性」问题，不是「正确性」问题；判 FAIL 会把「手册偏大」
-#   与「交付物有缺陷」划等号，而本仓既有纪律是新判据**先量影响面再定分级**（参见 v4.3.0 三条
-#   判据的分级理由，以及 v3.5.0「噪音的结局是判据被整体绕过」的教训）。
-#   ⚠️ 本常量是该阈值的**唯一口径源**：`references/skill-hygiene.md` 第 6 条只引用它、不复制数值
-#   （本仓硬约定第 4 条：同一物理量的判据出现两处即为不符合）。
-#   取值依据（2026-11-25 重定）：实测轨迹 125 086 B（2026-10-07）→ 155 347 B（2026-10-11 峰值）
-#   → 127 606 B（2026-10-20 主干瘦身）→ 129 882 B（2026-11-25）。
-#   ⚠️ 原阈值 160 KiB（163 840 B）**高于历史峰值 155 347 B**，自 v4.19.0 起从未触发过一次 ——
-#   这是一条「存在但恒 OK」的判据（效率调研 2026-11-25 实测结论）。本次改为两级：
-#     · 软预算 140 KiB：留约 10% 正常增量余量，超出只 WARN（仍是可维护性提示，不阻断）
-#     · 硬上限 160 KiB：超过即 FAIL。取历史峰值 + 3%，意味着「回到无约束时代的水平」才阻断
-SKILL_MD_BUDGET_BYTES = 140 * 1024   # 143 360 B  软预算 → WARN
-SKILL_MD_HARD_BYTES = 160 * 1024     # 163 840 B  硬上限 → FAIL
+# v5.0.1 拆分后约 7 KiB，预算只计固定入口。超软预算 WARN，超硬上限 FAIL。
+SKILL_MD_BUDGET_BYTES = 10 * 1024
+SKILL_MD_HARD_BYTES = 16 * 1024
+SKILL_DESCRIPTION_LIMIT = 350
+SKILL_LINE_LIMIT = 500
 STAGE2_STEP_RE = re.compile(r"方案评审|候选方案|方案对比|对比表|备选方案")
 STAGE2_SIGNAL_RE = re.compile(r"(≥|>=|不少于|至少)\s*2|2\s*个\s*(候选|方案|备选)|方案\s*[AB一二]|候选\s*[AB]|横向对比|双跑")
 STAGE4_EXT = (".docx", ".xlsx", ".pdf", ".pptx")

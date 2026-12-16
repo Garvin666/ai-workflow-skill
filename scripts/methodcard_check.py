@@ -168,7 +168,7 @@ def main():
     ap.add_argument("--png", help="卡面 PNG（断言尺寸 = 卡面 × 倍率）")
     ap.add_argument("--card-size", default="1200x1600", help="卡面尺寸 px（默认 1200x1600）")
     ap.add_argument("--no-render", action="store_true", help="跳过溢出渲染检查")
-    ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--selftest", action="store_true", help="运行方法卡片结构与字段检查样例")
     args = ap.parse_args()
 
     if args.selftest:

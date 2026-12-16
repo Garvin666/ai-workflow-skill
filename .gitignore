@@ -37,3 +37,23 @@ credentials.json
 
 # 任务档案归档区（v4.7.0 仓库整理）：本地保留历史，不进版本控制
 tasks/_archive/
+
+# 模型权重与数据集（项目 Git 开发规范 §4.1 第①②类；仓内无此类已跟踪文件）
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.onnx
+*.h5
+*.bin
+*.gguf
+models/
+weights/
+checkpoints/
+data/
+datasets/
+raw/
+*.parquet
+*.tfrecord
+*.arrow
+*.feather

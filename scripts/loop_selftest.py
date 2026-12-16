@@ -3,7 +3,8 @@
 # 名称：loop_selftest.py
 # 用途：为 ai-workflow 步骤级 loop 门禁提供可复跑正控与阴性对照
 # 适用场景：修改 loop 配置校验、trace --round 或末轮达标证据判据后回归
-# 仓库链接：https://github.com/Garvin666/ai-workflow-tools
+# 作者：ai-workflow 自研（loop 自动启用验证 2026-12-05）
+# 仓库：https://github.com/Garvin666/ai-workflow-tools/blob/main/scripts/loop_selftest.py
 """步骤级 loop 判据的可复跑用例（v4.50.0）。
 
 设计口径与 checkpoint_selftest.py 一致：纯标准库 + pyyaml；沙盒建在系统临时目录；
@@ -25,9 +26,8 @@ _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 
-from checks_core import results  # noqa: E402
-from checks_cmds import cmd_trace  # noqa: E402
-from checks_judges import _check_loop  # noqa: E402
+from aiwf.application.commands import cmd_trace
+from aiwf.validation.loop import check_loop
 
 LABEL = "meta.循环配置 合法"
 SIGNAL = "python -m pytest tests/test_x.py -q"
@@ -102,10 +102,10 @@ def _retry_rows(n: int, retries: int | None = None, outcome: str = "fail") -> li
 
 def _run(root: Path, plan: Path, key: str = "合法") -> str:
     import yaml
-    results.clear()
     obj = yaml.safe_load(plan.read_text(encoding="utf-8"))
-    _check_loop(obj.get("meta") or {}, obj.get("steps") or [], plan)
-    for st, item, note in results:
+    diagnostics = check_loop(obj.get("meta") or {}, obj.get("steps") or [], plan)
+    for diag in diagnostics:
+        st, item, note = diag.as_tuple()
         if key == "自动":
             if "自动启用" in item:
                 return st
@@ -117,10 +117,10 @@ def _run(root: Path, plan: Path, key: str = "合法") -> str:
 def _detail(root: Path, plan: Path, key: str = "自动") -> tuple[str, str]:
     """取该项的（状态, 理由串）—— 只断状态不够：A 命中时 B 即使死代码也照样 WARN。"""
     import yaml
-    results.clear()
     obj = yaml.safe_load(plan.read_text(encoding="utf-8"))
-    _check_loop(obj.get("meta") or {}, obj.get("steps") or [], plan)
-    for st, item, note in results:
+    diagnostics = check_loop(obj.get("meta") or {}, obj.get("steps") or [], plan)
+    for diag in diagnostics:
+        st, item, note = diag.as_tuple()
         if key == "自动":
             if "自动启用" in item:
                 return st, note

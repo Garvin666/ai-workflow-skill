@@ -44,7 +44,7 @@
 
 把三者统一成 `--base` 会造出一个**错的抽象**：`memory_handoff.py --root` 指的是记忆库本身，
 不是"解析基准"；改名之后调用方会以为它和 `checks.py --base` 同义，而它们不同义。
-强行统一还会破坏既有调用面（`SKILL.md` 命令块、`ops.md`、历史任务脚本）。
+强行统一还会破坏既有调用面（`references/workflow-index.md` 命令块、`ops.md`、历史任务脚本）。
 
 所以契约取**登记制**，不取改名制：
 
@@ -120,9 +120,9 @@
 | C1 | 每个可执行脚本的 `ArgumentParser` 有非空 `description` | FAIL | §2.3 |
 | C2 | `main` 路径上的退出码 ⊆ {0,1,2,3} | FAIL | §1 |
 | C3a | 根路径参数名已在 §2.2 登记 | FAIL | §2.1 |
-| C3b | 每个 `add_argument` 带 `help` | **WARN**（存量 72 处欠账） | §2.3 |
+| C3b | 每个 `add_argument` 带 `help` | **FAIL**（含位置参数） | §2.3 |
 | C4 | `--json` 覆盖率 | **信息项，不作门禁** | §3.2 |
-| C5 | 每个可执行脚本在 `references/ops.md` 与 `SKILL.md` 命令块中均有登记 | FAIL | 文档同源 |
+| C5 | 每个可执行脚本在 `references/ops.md` 与 `SKILL.md` 指向的 `references/workflow-index.md` 命令块中均有登记 | FAIL | 文档同源 |
 
 **C4 为什么从门禁降为信息项**（本次实测的判据缺陷）：首版想校验「文档声明 `--json` 的脚本是否真有该参数」，
 用「同一行内脚本名与 `--json` 共现」做谓词，在真实仓上判出 2 个 FAIL。逐个核对后**两个都是假信号** ——
@@ -130,9 +130,8 @@
 `outbound_scan.py ... --json`，共现谓词于是认定 `push_router.py` 声称支持 `--json`。
 从自然语言文档可靠抽取接口声明需要结构化标注，本版不做。**宁可少一条判据，不留一条会造红色假信号的判据。**
 
-**C3b 为什么首版只判 WARN**：实测 72 处 `add_argument` 无 `help`（`check_vector_export.py --json`、
-`checks.py --skill-dir` 等）。这是存量欠账，不是本次引入；一次性补齐会牵动 20+ 文件，
-且 `help` 文本质量无客观 oracle。登记为欠账，待补完后再议升级，**不预设时间表**。
+**C3b 自 v5.0.2 起阻断缺失的帮助文本。** 静态检查覆盖可识别的命名选项及位置参数，接受带正文的普通字符串、f-string 和百分号格式化字符串。
+仓内测试另行运行脚本帮助以捕获 argparse 渲染异常。脚本名和选项名相同的记录仍按原 JSON 接口去重。
 
 运行：`python scripts/iface_lint.py --check`（rc=0 全过；rc=1 有 FAIL）。
 

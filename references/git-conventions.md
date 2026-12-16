@@ -82,7 +82,7 @@ exp-xxx ──验证通过──► dev ──稳定──► main
 | `refactor` | 代码重构，功能不变 |
 | `docs` | 更新文档注释 |
 
-> ⚠️ **这张表是口径守卫锚点**：`scripts/checks_parity.py` 的 `_p_commit_types` 解析本表首列，断言其与 `scripts/checks_core.py` 的 `VALID_COMMIT_TYPES` 是**同一集合**。**改本表就必须同步改常量**，否则 `checks.py skill` 直接 FAIL。
+> ⚠️ **这张表是口径守卫锚点**：`scripts/aiwf/application/parity.py` 的 `_p_commit_types` 解析本表首列，断言其与 `scripts/checks_core.py` 的 `VALID_COMMIT_TYPES` 是**同一集合**。**改本表就必须同步改常量**，否则 `checks.py skill` 直接 FAIL。
 > ⚠️ **不得自行扩展类型**。需要 `chore`（构建/依赖）、`perf`（性能）、`test`（测试）等时，须**先经用户确认**，再同步**三处**：本表 → `scripts/checks_core.py` 的 `VALID_COMMIT_TYPES` → `scripts/git_check.py` 的 `COMMIT_TYPES`。沿用技能既有口径：**不得自行编号，无匹配项时先扩规则再同步代码**。
 
 ### 3.3 描述写什么

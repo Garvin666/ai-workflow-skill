@@ -24,9 +24,9 @@ from pathlib import Path
 
 # v4.51.4 / 架构评估 P0-2：交付物解析统一到 `artifacts.py`（唯一事实源）。
 #   本模块保留旧名作为兼容导出（`audit_step` / `_step_tokens` / `_candidate_paths` /
-#   `_is_file_like` / `_expand_braces` / `_clean_token`），`checks.py` 的 `from checks_core import *`
+#   `_is_file_like` / `_expand_braces` / `_clean_token`），`checks.py` 的显式转出
 #   与 `checks_judges` / `checks_cmds` 的显式导入面因此保持不变。
-from artifacts import (  # noqa: F401
+from aiwf.domain.artifacts import (  # noqa: F401
     audit_step,
     candidate_paths as _candidate_paths,
     clean_token as _clean_token,
@@ -41,7 +41,7 @@ from artifacts import (  # noqa: F401
 
 # v4.53.0 / 架构评估 P2-2：范围常量定义处迁至 `aiwf/domain/scope.py`（零外部依赖小模块，
 #   `gate.py` 按路径直接加载该文件而不再加载整个 CLI）；本模块保留旧名导出，
-#   `checks.py` 的 `from checks_core import *` 与 `guard_constants.py` 口径不变。
+#   `checks.py` 的显式转出 与 `guard_constants.py` 口径不变。
 from aiwf.domain.scope import INFRA_EXCEPTIONS, SCOPE_AUTH_KEY  # noqa: F401
 # v4.53.0 / P1-3 + P2-1：trace 语义统一到 `aiwf/domain/trace.py`（覆盖 vs 单步绑定）；
 #   `_read_trace` / `_read_trace_records` / `_loop_trigger_hits` 旧函数保留为委托壳。
@@ -51,8 +51,42 @@ VALID_TRACE_OUTCOMES = _aiwf_trace.TRACE_OUTCOMES   # 单一源：aiwf.domain.tr
 # v5.0.0：诊断累积列表收进 `aiwf.validation.context.state`（RunState），此处为兼容别名（同一 list 对象）。
 from aiwf.validation.context import state as _run_state  # noqa: E402
 results: list[tuple[str, str, str]] = _run_state.results  # (状态, 检查项, 说明)
-from aiwf.contracts.specs import *          # noqa: F401,F403 —— 判据常量（v5.0.0 下沉，checks_core 兼容转出）
-from aiwf.contracts.specs import (  # noqa: F401 —— 下划线名不随 `import *` 导出，显式转出
+# v5.0.0 兼容名单固定，新增判据直接从 aiwf 导入。
+from aiwf.contracts.specs import (  # noqa: F401
+    AESTHETIC_DESIGN_EXT, AESTHETIC_EXEMPT_PLACEHOLDER, AESTHETIC_GEOM_EXT, AESTHETIC_GEOM_KEY,
+    AESTHETIC_KEY, AESTHETIC_PROBE, AESTHETIC_PRODUCTS, AESTHETIC_REQUIRED,
+    AESTHETIC_RUBRIC_DEFAULT, AESTHETIC_SCALE_IDS, AESTHETIC_SCALE_KEY, AESTHETIC_TOOL,
+    CATEGORY_SOURCES, CLEANUP_COUNT_KEYS, CLEANUP_KEY, CLEANUP_MANIFEST_KEY, CLEANUP_REQUIRED,
+    CLEANUP_STATES, CODE_EXT, DECISION_KEYS, DEFAULT_SKILL_DIR, ENTRY_DIMS, ENTRY_KEY,
+    ENTRY_REQUIRED, FIELD_EXEMPTABLE, FIELD_EXEMPT_BASIS_KEY, FIELD_EXEMPT_BLOCKED,
+    FIELD_EXEMPT_KEY, FIELD_EXEMPT_VERDICT, FUSE_REPORT, FUSE_SECTIONS, HOMEWORK_DIMS,
+    HOMEWORK_KEY, HOMEWORK_MODES, HOMEWORK_REQUIRED, HOMEWORK_SAMPLE_BAND, HUMANIZE_DIMS,
+    HUMANIZE_EXEMPT_PLACEHOLDER, HUMANIZE_KEY, HUMANIZE_REQUIRED, HUMANIZE_RUBRIC_DEFAULT,
+    HUMANIZE_TEXT_EXT, HUMANIZE_TOOL, HUMANIZE_VERDICTS, IRREVERSIBLE_HINT,
+    KNOWREP_ARCHIVE_ROOT, KNOWREP_KEY, KNOWREP_PROJECT_KEY, KNOWREP_REASON_KEY,
+    KNOWREP_REPORT_KEY, KNOWREP_REQUIRED, KNOWREP_STATES, LEARNING_DIMS, LEARNING_KEY,
+    LEARNING_KINDS, LEARNING_REQUIRED, LEARNING_SAMPLE_BAND, LEGACY_EXEMPT_BASIS_KEY,
+    LEGACY_EXEMPT_DATE_KEY, LEGACY_EXEMPT_FIELDS_KEY, LEGACY_EXEMPT_FILE,
+    LEGACY_EXEMPT_ITEM_NAMES, LEGACY_EXEMPT_KEY, LEGACY_EXEMPT_LIST_KEY,
+    LEGACY_EXEMPT_ROOT_FIELDS, LOOP_AUTO_DEFAULTS, LOOP_AUTO_KEY, LOOP_AUTO_RANGES,
+    LOOP_EXEMPT_KEY, LOOP_EXEMPT_PLACEHOLDER, LOOP_KEY, LOOP_MAX_ROUNDS_CAP,
+    LOOP_MAX_ROUNDS_DEFAULT, LOOP_META_KEY, LOOP_TAUTOLOGIES, LOOP_TAUTOLOGY_RE, MARKS,
+    MAX_REVISIONS, METHOD_GAP_CLASSES, METHOD_KEY, METHOD_REQUIRED, METHOD_SAMPLE_BAND,
+    PLAN_META_REQUIRED, PLAN_STEP_REQUIRED, PLAT_ABS_PATHS, PLAT_ALLOW_TOKEN, PLAT_ATTRS,
+    PLAT_MODULES, REF_EXTERNAL_PREFIXES, REF_PATTERN, REF_PLACEHOLDER, REF_WHITELIST,
+    RETRIEVAL_KEY, RETRIEVAL_REQUIRED, RETRIEVAL_SAMPLE_BAND, RETRIEVAL_SOURCE_CLASSES,
+    REVISION_KEYS, SCOPE_HINT, SEDIMENT_TOKENS, SELFTOOL_KEYS, SELFTOOL_MARKERS,
+    SELFTOOL_PENDING, SELFTOOL_PLACEHOLDER, SKILL_MD_BUDGET_BYTES, SKILL_MD_HARD_BYTES,
+    STAGE2_SIGNAL_RE, STAGE2_STEP_RE, STAGE4_EXT, STAGE4_SIGNAL_RE, TEMPLATE_FIELDS,
+    THINKING_AMEND_SIDES, THINKING_AUX_KEYS, THINKING_AXIS_EMPTY, THINKING_BANDS, THINKING_DIMS,
+    THINKING_DIST_KEYS, THINKING_GOLD_MIN_ANNOTATED, THINKING_KEY, THINKING_LAYASTATUS,
+    THINKING_MAIN_JUDGES, THINKING_NUOL_BAND, THINKING_PINNED_MODEL, THINKING_PROBE_KEYS,
+    THINKING_PROVENANCE, THINKING_REQUIRED, THINKING_SAMPLE_BAND, THINKING_VERDICTS,
+    THINKING_VERDICT_PROBE, THINKING_VETO_AXES, VALID_CAPABILITY, VALID_CATEGORY,
+    VALID_COMMIT_TYPES, VALID_FUSE, VALID_MODEL_TIERS, VALID_REFLECT_TRIGGER, VALID_STATUS,
+    VALID_TERMINATION, VALID_TRIGGER, VETO_HIT,
+)
+from aiwf.contracts.specs import (  # noqa: F401 —— 旧版声明块标记
     _BARE_CELL,
     _DECL_BEGIN,
     _DECL_END,
@@ -260,127 +294,10 @@ from aiwf.validation.engine import ok, fail, skip, warn, result_line  # noqa: E4
 #   `_candidate_paths` 的唯一候选口径（相对路径只以 --base 为基准，v2.5.2 收窄）随迁，
 #   旧两条兜底通道已移除的理由见 `artifacts.candidate_paths` docstring。
 
-def load_plan(path: Path) -> dict:
-    yaml = _require_yaml()
-
-    if path.is_dir():
-        path = path / "plan.yaml"
-    return yaml.safe_load(path.read_text(encoding="utf-8-sig")) or {}
-
-# v4.51.4：`_clean_token` / `audit_step` 已迁至 `artifacts.py`（顶部 import 兼容导出）。
-#   `audit_step` 的返回结构（id/状态/交付物总数/存在数/缺失/非文件型）保持不变。
-
-def _pad(text: str, width: int) -> str:
-    """按显示宽度补齐（中文/全角算 2 列）。"""
-    disp = sum(2 if ord(ch) > 0x2E80 else 1 for ch in text)
-    return text + " " * max(1, width - disp)
-
-def _set_meta_fuse(plan_path: Path, value: str) -> bool:
-    """在 `meta` 块内设置 `熔断状态` 键（已存在则就地替换，缺失则插入到 meta 末尾；幂等）。
-
-    存在的意义：熔断**复位**要求「meta 改回正常」+「熔断步骤改回非熔断」两步。
-    若第一步只能手改 YAML，复位链路就留了个易错的人工口子（且与 `mark` 替代手工编辑的
-    设计目标不一致）。本函数让两步都能被工具完成：`mark <plan> <step> <status> --fuse 正常`。
-    """
-    lines = plan_path.read_text(encoding="utf-8").splitlines(keepends=True)
-    key_re = re.compile(r"^\s{2}熔断状态\s*:")
-    in_meta, last_meta = False, None
-    for i, ln in enumerate(lines):
-        if re.match(r"^meta\s*:\s*$", ln):
-            in_meta = True
-            continue
-        if not in_meta:
-            continue
-        if re.match(r"^\S", ln):  # 顶层键 → meta 块结束
-            in_meta = False
-            continue
-        if key_re.match(ln):
-            lines[i] = f"  熔断状态: {value}\n"
-            plan_path.write_text("".join(lines), encoding="utf-8")
-            return True
-        if ln.strip():
-            last_meta = i
-    if last_meta is None:  # 没有 meta 块，不擅自新建
-        return False
-    lines.insert(last_meta + 1, f"  熔断状态: {value}\n")
-    plan_path.write_text("".join(lines), encoding="utf-8")
-    return True
-
-def _load_batch(path: str) -> list[tuple[str, str]]:
-    """解析批量文件：每行 `<step_id> <status>`（空白分隔），# 开头或空行忽略。"""
-    p = Path(path)
-    if not p.exists():
-        fail("批量文件存在", str(p))
-        raise SystemExit(1)
-    pairs = []
-    # utf-8-sig: Windows 侧用 Out-File/记事本写出的文件常带 BOM，带 BOM 时首个 step_id 会变成
-    # 『\ufeff1』而恒匹配不上（v2.5.3 实测：`mark --batch` 报「找到该步骤的『状态』行 — id=1」）。
-    for ln in p.read_text(encoding="utf-8-sig").splitlines():
-        s = ln.strip()
-        if not s or s.startswith("#"):
-            continue
-        parts = s.split()
-        if len(parts) < 2:
-            fail("批量文件行格式", f"『{s}』应为『<step_id> <status>』")
-            raise SystemExit(1)
-        sid, st = parts[0], parts[1]
-        if st not in VALID_STATUS:
-            fail("状态合法", f"『{st}』不在 {VALID_STATUS}")
-            raise SystemExit(1)
-        pairs.append((sid, st))
-    if not pairs:
-        fail("批量文件非空", str(p))
-        raise SystemExit(1)
-    return pairs
-
-def _yaml_scalar(s: str) -> str:
-    """把任意字符串写成安全的 YAML 双引号标量（JSON 字符串即合法 YAML flow 标量）。"""
-    return json.dumps(s, ensure_ascii=False)
-
-def _append_meta_list(plan_path: Path, key: str, item_lines: list[str]) -> bool:
-    """向 meta.<key> 追加列表项（块式 YAML），保留文件其余内容与注释。
-
-    走**就地行操作**而非 yaml.dump —— 与 `_set_meta_fuse` / `cmd_mark` 同一风格：
-    整份 dump 会吃掉 plan.yaml 里所有注释与键序，那才是真正的信息损失。
-    """
-    lines = plan_path.read_text(encoding="utf-8").splitlines(keepends=True)
-    key_re = re.compile(rf"^  {re.escape(key)}\s*:(.*)$")
-    in_meta, key_idx, meta_end = False, None, None
-    for i, ln in enumerate(lines):
-        if re.match(r"^meta\s*:\s*$", ln):
-            in_meta = True
-            continue
-        if not in_meta:
-            continue
-        if re.match(r"^\S", ln):  # 顶层键 → meta 块结束
-            meta_end = i
-            break
-        if key_re.match(ln):
-            key_idx = i
-    if meta_end is None:
-        meta_end = len(lines)
-
-    if key_idx is None:  # meta 内无该键 → 插到 meta 末尾
-        lines[meta_end:meta_end] = [f"  {key}:\n"] + item_lines
-        plan_path.write_text("".join(lines), encoding="utf-8")
-        return True
-
-    # 已有该键：识别 `[]` 占位（可能带行尾注释），并跳到列表块末尾
-    val = lines[key_idx].split(":", 1)[1].split("#", 1)[0].strip()
-    if val == "[]":
-        # 只移除 `[]` 占位，保留该行注释
-        lines[key_idx] = re.sub(r"(:\s*)\[\]", r"\1", lines[key_idx], count=1)
-        insert_at = key_idx + 1
-    else:
-        insert_at = key_idx + 1
-        while insert_at < meta_end and (not lines[insert_at].strip()
-                                        or lines[insert_at].startswith("    ")):
-            insert_at += 1
-    lines[insert_at:insert_at] = item_lines
-    plan_path.write_text("".join(lines), encoding="utf-8")
-    return True
-
-# v4.51.4：`_step_tokens` 已迁至 `artifacts.step_tokens`（顶部 import 兼容导出）。
+from aiwf.application.plan_io import (
+    load_plan, _pad, _set_meta_fuse, _load_batch,
+    _yaml_scalar, _append_meta_list, _jsonl_append,
+)
 
 def _loop_trigger_hits(recs: list, sid: str, auto: dict, n_steps: int) -> list:
     """委托 `aiwf.domain.trace.loop_trigger_hits`（v4.53.0 / P2-1：只认**单步绑定**事件）。
@@ -389,13 +306,6 @@ def _loop_trigger_hits(recs: list, sid: str, auto: dict, n_steps: int) -> list:
     （只计覆盖并标归属不明，见 `aiwf.domain.trace.attribution_unknown`）。
     """
     return _aiwf_trace.loop_trigger_hits(recs, sid, auto, n_steps)
-
-
-def _jsonl_append(path: Path, rec: dict) -> None:
-    """追加一行 jsonl，目录不存在则建。**追加不覆盖**（与 mark/decide/revise 同风格）。"""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as f:
-        f.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
 
 def _read_trace(path: Path) -> tuple[set[str], list[str]]:
@@ -410,5 +320,3 @@ def _read_trace(path: Path) -> tuple[set[str], list[str]]:
 def _read_trace_records(path: Path) -> list[dict]:
     """委托 `aiwf.domain.trace.read_records`（坏行/空行跳过，与 `_read_trace` 同纪律）。"""
     return _aiwf_trace.read_records(path)
-
-

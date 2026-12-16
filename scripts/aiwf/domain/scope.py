@@ -8,7 +8,7 @@ PyYAML 延迟导入等加载面）—— 运行时闸门只需要两个纯常量
 缺失/坏文件时沿用既有拒绝策略（fail-closed，不退回自带副本）。
 
 兼容面：`checks_core` 仍 `from aiwf.domain.scope import ...` 导出旧名，
-`checks.py` 的 `from checks_core import *` 与 `guard_constants.py` 口径不变。
+`checks.py` 的兼容转出 与 `guard_constants.py` 口径不变。
 """
 INFRA_EXCEPTIONS = (
     "/.workbuddy/skills/",

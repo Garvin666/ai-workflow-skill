@@ -3,7 +3,7 @@
 
 从 `scripts/checks.py` 迁出：SKILL.md/frontmatter/引用/模板/编译/可见性/体量/模式契约/版本对齐
 等全部编排与检查函数（规则、文案、顺序与退出码与迁移前逐条一致）。
-跨层依赖（`checks_parity` 四组口径守卫、`checks_cmds.cmd_metrics`）由入口 `checks.py` 注入回调。
+跨层依赖（`parity` 四组口径守卫、`commands.cmd_metrics`）由入口 `checks.py` 注入回调。
 
 仓库：https://github.com/Garvin666/ai-workflow-skill/blob/main/scripts/aiwf/application/check_skill.py
 """
@@ -30,6 +30,8 @@ from aiwf.contracts.specs import (
     REF_WHITELIST,
     SKILL_MD_BUDGET_BYTES,
     SKILL_MD_HARD_BYTES,
+    SKILL_DESCRIPTION_LIMIT,
+    SKILL_LINE_LIMIT,
     TEMPLATE_FIELDS,
 )
 from aiwf.domain.plan_helpers import _frontmatter, _resolve
@@ -111,28 +113,30 @@ def _check_metrics_idempotent(skill_dir: Path, metrics_cmd=None) -> None:
 
 
 def _check_entry_budget(skill_dir: Path) -> None:
-    """入口手册体量预算（v4.19.0；v4.48.0 改为两级：软预算 WARN / 硬上限 FAIL）。
-
-    为什么做：`SKILL.md` 是本技能的入口，它的体量直接决定每次加载的固定成本，而它此前
-    **没有任何约束**（落地实测 2026-10-07 为 125 086 B）。参照外部技能 diagram-design 的
-    入口硬上限（40 000 B）做了**本土化取舍**：本仓体量等级不同（3.13 倍），且体量本身不是
-    正确性问题 ⇒ 只取「可见」这一半 —— 超软预算报 WARN，并把 `references/` 的总体量一并
-    报出，便于判断「细则是否已在往 references 外迁」。
-
-    ⚠️ 射程：本项**只量体量**。不判内容质量，不判该不该外迁，不判引用是否合理。
-    ⚠️ 分级（2026-11-25 改）：两级 —— 超**软预算**只 WARN（可维护性提示，不阻断），
-    超**硬上限**判 FAIL。改前为单级「永不 FAIL」，阈值 160 KiB 高于历史峰值 155 347 B，
-    自 v4.19.0 起从未触发过一次（效率调研实测量出的「存在但恒 OK」判据）。
-    硬上限取历史峰值 + 3%：只有回到无约束时代的体量才阻断。
-    阴性对照（人工执行、留档）：把 `SKILL_MD_BUDGET_BYTES` 临时改为小于实测值的数 ⇒ 本项
-    必须转 WARN；改回 ⇒ 必须复原为 OK。无此对照的判据不许上线。
-    """
+    """入口总字节、常驻描述、单行长度与按需分册的双向可达性。"""
     skill_md = skill_dir / "SKILL.md"
     if not skill_md.exists():
         return  # 存在性由上游判据负责，此处不重复判（重复判会让同一缺陷报两次）
     n = skill_md.stat().st_size
     refs = sorted((skill_dir / "references").glob("*.md"))
     ref_bytes = sum(p.stat().st_size for p in refs)
+    text = skill_md.read_text(encoding="utf-8")
+    front = _frontmatter(text)
+    # Include indented continuations so folding YAML cannot bypass the budget.
+    desc = re.search(r"^description:[ \t]*([^\n]*(?:\n[ \t]+[^\n]*)*)", front, re.M)
+    issues = []
+    if not desc or not desc[1].strip() or len(desc[1]) > SKILL_DESCRIPTION_LIMIT:
+        issues.append(f"description 缺失或超出 {SKILL_DESCRIPTION_LIMIT} 字符")
+    if max(map(len, text.splitlines()), default=0) > SKILL_LINE_LIMIT:
+        issues.append(f"入口存在超过 {SKILL_LINE_LIMIT} 字符的行")
+    routes = set(re.findall(r"`references/(workflow-[a-z0-9-]+[.]md)`", text))
+    manuals = {p.name for p in refs if p.name.startswith("workflow-")}
+    if not routes or routes != manuals:
+        issues.append("分册索引为空或与磁盘不一致 " + ", ".join(sorted(routes ^ manuals)))
+    if issues:
+        fail("入口描述与分册索引", "；".join(issues))
+    else:
+        ok("入口描述与分册索引", f"描述 {len(desc[1])} 字符，{len(routes)} 份分册")
     budget = SKILL_MD_BUDGET_BYTES
     hard = SKILL_MD_HARD_BYTES
     detail = ("SKILL.md %d B / 软预算 %d B（%.0f%%）/ 硬上限 %d B；references/ %d 个文件共 %d B"
@@ -140,7 +144,7 @@ def _check_entry_budget(skill_dir: Path) -> None:
     if n > hard:
         fail("入口手册体量预算",
              "%s —— 超出硬上限 %d B：必须先外迁 references 再交付，不接受「先合入再瘦身」"
-             "（口径见 checks_core.SKILL_MD_HARD_BYTES 注释）" % (detail, n - hard))
+             "（口径见 aiwf.contracts.specs.SKILL_MD_HARD_BYTES 注释）" % (detail, n - hard))
     elif n > budget:
         warn("入口手册体量预算",
              "%s —— 超出软预算 %d B：优先把细则外迁 references 并更新手册索引表，不要继续往入口堆"
@@ -674,7 +678,7 @@ def check_skill(skill_dir: Path, *, parity=None, contract_rules=None, thinking_b
                 humanize_parity=None, metrics_cmd=None) -> int:
     """技能自检编排（v5.0.0 自 `checks.py` 迁入 application 层）。
 
-    跨层依赖（`checks_parity` 的四组口径守卫与 `checks_cmds.cmd_metrics`）由入口
+    跨层依赖（`parity` 的四组口径守卫与 `commands.cmd_metrics`）由入口
     `checks.py` 以关键字注入；缺失即抛 TypeError（fail-closed，不静默少跑几项）。
     """
     _hooks = {"parity": parity, "contract_rules": contract_rules, "thinking_band": thinking_band,
@@ -819,7 +823,7 @@ def check_skill(skill_dir: Path, *, parity=None, contract_rules=None, thinking_b
     _forward(_vskillrules.check_gate(skill_dir))
     # v4.10.1：`metrics --finalize` 的幂等**行为**守卫（SKILL.md 六「每任务一行」↔ 实现）
     _check_metrics_idempotent(skill_dir, metrics_cmd)
-    # v4.19.0：入口手册体量预算（**只报 WARN**，不阻断）—— 补上「入口此前无任何体量约束」这一缺口
+    # v4.19.0：入口手册体量预算（超软预算 WARN，超硬上限 FAIL）—— 补上「入口此前无任何体量约束」这一缺口
     _check_entry_budget(skill_dir)
     # v4.42.0：模式接口卡契约四条 —— 补上「主干声明 ↔ 手册实现」此前无任何机器约束的缺口
     _check_mode_contracts(skill_dir)

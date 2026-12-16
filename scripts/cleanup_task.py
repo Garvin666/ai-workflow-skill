@@ -78,7 +78,7 @@ _LIB_DIR = SELF.parent
 if str(_LIB_DIR) not in sys.path:
     sys.path.insert(0, str(_LIB_DIR))
 try:
-    import artifacts as _artifacts  # noqa: PLC0415
+    from aiwf.domain import artifacts as _artifacts  # noqa: PLC0415
 except Exception:  # noqa: BLE001
     _artifacts = None
 
@@ -1047,21 +1047,15 @@ raise SystemExit(rc)
              f"exit={p_json.returncode} files={len(file_set)}")
         try:
             sys.path.insert(0, str(SELF.parent))
-            import checks_core as _cc  # noqa: PLC0415
-            import checks_judges as _cj  # noqa: PLC0415
-            _cc.results.clear()
-            _cj.reset_absent()
-            _cj.set_exempt_context("selftest", [])
-            _cj.set_cleanup_phase("final")
-            _cj._check_cleanup({"任务层级": "L2"})
-            fin_res = list(_cc.results)
-            _cc.results.clear()
-            _cj.set_cleanup_phase("pre-clean")
-            _cj._check_cleanup({"任务层级": "L2"})
-            pre_res = list(_cc.results)
-            _cc.results.clear()
-            _cj._check_cleanup({"任务层级": "L2", "清理": "非法值"})
-            bad_res = list(_cc.results)
+            from aiwf.validation.engine import route_absent
+            from aiwf.validation.plan_rules import check_cleanup
+
+            def cleanup_rows(meta, phase):
+                return [d.as_tuple() for d in check_cleanup(meta, phase=phase, route=route_absent)]
+
+            fin_res = cleanup_rows({"任务层级": "L2"}, "final")
+            pre_res = cleanup_rows({"任务层级": "L2"}, "pre-clean")
+            bad_res = cleanup_rows({"任务层级": "L2", "清理": "非法值"}, "pre-clean")
             case("S12 阶段上下文：final 下 L2 缺 meta.清理 → FAIL",
                  any(r[0] == "FAIL" for r in fin_res))
             case("S12 阶段上下文：pre-clean 下同输入 → SKIP（不判缺口）",
@@ -1069,8 +1063,6 @@ raise SystemExit(rc)
                  and any(r[0] == "SKIP" and "pre-clean" in r[2] for r in pre_res))
             case("S12 pre-clean 不放宽已填写清理登记的合法性校验",
                  any(r[0] == "FAIL" for r in bad_res))
-            _cj.set_cleanup_phase("final")
-            _cc.results.clear()
         except Exception as e:  # noqa: BLE001
             case("S12 阶段判据可单测", False, f"{type(e).__name__}: {e}")
         finally:

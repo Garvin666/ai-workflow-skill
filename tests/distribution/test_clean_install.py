@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import tempfile
 import unittest
@@ -41,13 +42,21 @@ class TestCleanInstall(unittest.TestCase):
         self.assertTrue((self.dist / "scripts" / "aiwf" / "application" / "lifecycle.py").is_file())
         self.assertEqual(list(self.dist.rglob("__pycache__")), [])
 
+    def assert_full_skill_check(self, output):
+        summary = _last_line(output)
+        counts = re.search(r"通过 (\d+)/(\d+)，FAIL=0，SKIP=0，WARN=0", summary)
+        self.assertIsNotNone(counts, summary)
+        passed, total = map(int, counts.groups())
+        self.assertGreaterEqual(total, 105)  # v5.0.1 已有检查不得静默减少
+        self.assertEqual(passed, total)
+        for item in ("入口描述与分册索引", "入口手册体量预算", "文档引用完整性"):
+            self.assertIn("[ OK ] " + item, output)
+
     def test_skill_selfcheck_from_outside_passes(self):
         r = support.run_py([self.dist / "scripts" / "checks.py", "skill", "--skill-dir", self.dist],
                            cwd=self.outside, timeout=300)
-        tail = _last_line(r.stdout)
         self.assertEqual(r.returncode, 0, (r.stdout + r.stderr)[-800:])
-        self.assertIn("通过 104/104", tail)
-        self.assertIn("FAIL=0", tail)
+        self.assert_full_skill_check(r.stdout)
 
     def test_whitelist_agrees_with_verify_copies_view(self):
         """分发器 collect 与独立验收器 walk 对同一母本键集一致，且含 v5 新模块、不含 tests/。"""
@@ -94,7 +103,7 @@ class TestCleanInstall(unittest.TestCase):
             # 只读/检查类
             r = run(["skill", "--skill-dir", str(self.dist)])
             self.assertEqual(r.returncode, 0, (r.stdout + r.stderr)[-800:])
-            self.assertIn("104/104", _last_line(r.stdout))
+            self.assert_full_skill_check(r.stdout)
 
             r = run(["gendocs", "--skill-dir", str(self.dist), "--check"])
             self.assertEqual(r.returncode, 0, (r.stdout + r.stderr)[-800:])

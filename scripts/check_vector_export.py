@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import pathlib
 import sys
 import xml.etree.ElementTree as ET
@@ -218,6 +219,13 @@ def judge_svg(path: pathlib.Path, *, expect: tuple[float, float] | None) -> dict
     tag = root.tag.split("}")[-1]
     checks["根元素是 svg"] = tag == "svg"
     checks["含 viewBox"] = "viewBox" in root.attrib
+    try:
+        box = [float(x) for x in root.get("viewBox", "").replace(",", " ").split()]
+    except ValueError:
+        box = []
+    valid_box = len(box) == 4 and all(math.isfinite(x) for x in box) and box[2] > 0 and box[3] > 0
+    if checks["含 viewBox"] and not valid_box:
+        checks["viewBox 数值合法"] = False
     raster = 0
     for el in root.iter():
         if el.tag.split("}")[-1] == "image":
@@ -226,10 +234,8 @@ def judge_svg(path: pathlib.Path, *, expect: tuple[float, float] | None) -> dict
                 raster += 1
     checks["纯矢量（无内嵌栅格）"] = raster == 0
     if expect is not None:
-        vb = (root.get("viewBox") or "").split()
         checks["viewBox 与声明图幅一致"] = (
-            len(vb) == 4 and abs(float(vb[2]) - expect[0]) < 0.5
-            and abs(float(vb[3]) - expect[1]) < 0.5
+            valid_box and abs(box[2] - expect[0]) < 0.5 and abs(box[3] - expect[1]) < 0.5
         )
     fails = [k for k, v in checks.items() if v is False]
     return {"verdict": "FAIL" if fails else "PASS", "checks": checks,
@@ -417,11 +423,11 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="投稿级矢量件检查器（零 Type3 / 全嵌入 / 图幅）")
     ap.add_argument("artifacts", nargs="*", help=".pdf / .svg 路径或 glob")
     ap.add_argument("--expect", default=None, help="期望图幅 WxH（单位见 --unit）")
-    ap.add_argument("--unit", default="px", choices=["px", "pt"])
-    ap.add_argument("--allow-pages", type=int, default=1)
-    ap.add_argument("--min-chars", type=int, default=20)
-    ap.add_argument("--json", action="store_true")
-    ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--unit", default="px", choices=["px", "pt"], help="预期页面尺寸的单位，默认 px")
+    ap.add_argument("--allow-pages", type=int, default=1, help="PDF 允许的最大页数，默认 1")
+    ap.add_argument("--min-chars", type=int, default=20, help="要求 PDF 至少能提取的字符数，默认 20")
+    ap.add_argument("--json", action="store_true", help="以 JSON 输出检查结果")
+    ap.add_argument("--selftest", action="store_true", help="使用内置样例检查页面尺寸、字体和文本判据")
     a = ap.parse_args()
     if a.selftest:
         return selftest()

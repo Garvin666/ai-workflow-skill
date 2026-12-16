@@ -674,11 +674,11 @@ def selftest() -> int:
 def main() -> int:
     ap = argparse.ArgumentParser(description="图表 HTML → SVG / PDF / PNG 三通道导出器")
     ap.add_argument("html", nargs="*", help="图表 HTML 路径或 glob")
-    ap.add_argument("--formats", default="svg,pdf,png")
+    ap.add_argument("--formats", default="svg,pdf,png", help="要导出的格式，以逗号分隔，默认 svg,pdf,png")
     ap.add_argument("--out", default=None, help="输出目录（缺省与源同目录）")
     ap.add_argument("--scale", type=float, default=2, help="PNG device_scale_factor（1..4）")
-    ap.add_argument("--upstream-scripts", default=str(DEFAULT_UPSTREAM / "scripts"))
-    ap.add_argument("--chrome", default=None)
+    ap.add_argument("--upstream-scripts", default=str(DEFAULT_UPSTREAM / "scripts"), help="上游图示导出脚本所在目录")
+    ap.add_argument("--chrome", default=None, help="指定 Chrome 或 Chromium 可执行文件路径")
     ap.add_argument("--system-fonts", action="store_true", help="透传给上游 export_svg.py")
     ap.add_argument("--strip-remote-fonts", action="store_true",
                     help="只对交付的 .svg 生效：剥掉 @import / <link> 远程字体引用（投稿 / 离线件用；"
@@ -687,8 +687,8 @@ def main() -> int:
     ap.add_argument("--offline", action="store_true",
                     help="png 通道中止一切非 file: 请求（远程字体等）—— 更快、且联网/断网产出一致")
     ap.add_argument("--expect", default="1000x500", help="--verify 用的期望图幅")
-    ap.add_argument("--json", action="store_true")
-    ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--json", action="store_true", help="以 JSON 输出导出结果")
+    ap.add_argument("--selftest", action="store_true", help="运行内置导出流程和异常处理测试")
     a = ap.parse_args()
     if a.selftest:
         return selftest()

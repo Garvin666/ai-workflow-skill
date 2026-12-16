@@ -55,19 +55,23 @@ def cmd_excel_read(args) -> None:
     else:
         from openpyxl import load_workbook
 
-        wb = load_workbook(args.file, data_only=True, read_only=True)
-        if args.sheet is None:
-            ws = wb.worksheets[0]
-        elif isinstance(args.sheet, str):
-            ws = wb[args.sheet]
-        else:
-            ws = wb[wb.sheetnames[int(args.sheet)]]
-        rows = []
-        for i, row in enumerate(ws.iter_rows(values_only=True)):
-            if args.max_rows and i >= args.max_rows:
-                break
-            rows.append(["" if c is None else str(c) for c in row])
-        wb.close()
+        # 显式管理底层文件，短读、异常和旧版 openpyxl 都应及时释放 Windows 文件句柄。
+        with open(args.file, "rb") as source:
+            wb = load_workbook(source, data_only=True, read_only=True)
+            try:
+                if args.sheet is None:
+                    ws = wb.worksheets[0]
+                elif isinstance(args.sheet, str) and args.sheet in wb.sheetnames:
+                    ws = wb[args.sheet]
+                elif str(args.sheet).isdigit():
+                    ws = wb.worksheets[int(args.sheet)]
+                else:
+                    ws = wb[args.sheet]
+                rows = []
+                for row in ws.iter_rows(values_only=True, max_row=args.max_rows or None):
+                    rows.append(["" if c is None else str(c) for c in row])
+            finally:
+                wb.close()
     if args.fmt == "json":
         print(json.dumps(rows, ensure_ascii=False))
     else:
@@ -282,14 +286,17 @@ def selftest() -> int:
             cmd_excel_write(ns)
 
         from openpyxl import load_workbook
-        wb = load_workbook(out)
-        ws = wb.active
-        ck("写入回读：A2 值", ws["A2"].value, "甲")
-        ck("格式化：表头加粗", ws["A1"].font.bold, True)
-        ck("格式化：冻结首行", ws.freeze_panes, "A2")
-        ck("列宽：短列取最小 8", ws.column_dimensions["A"].width, 8)
-        ck("阴性：超长内容也封顶在 MAX_COL_WIDTH", ws.column_dimensions["B"].width, MAX_COL_WIDTH)
-        wb.close()
+        with out.open("rb") as stream:
+            wb = load_workbook(stream)
+            try:
+                ws = wb.active
+                ck("写入回读：A2 值", ws["A2"].value, "甲")
+                ck("格式化：表头加粗", ws["A1"].font.bold, True)
+                ck("格式化：冻结首行", ws.freeze_panes, "A2")
+                ck("列宽：短列取最小 8", ws.column_dimensions["A"].width, 8)
+                ck("阴性：超长内容也封顶在 MAX_COL_WIDTH", ws.column_dimensions["B"].width, MAX_COL_WIDTH)
+            finally:
+                wb.close()
 
         # E. 阴性：rows 为空必须前置拒绝，且不得留下半截 xlsx
         empty = d / "empty.json"
@@ -322,12 +329,12 @@ def main() -> None:
     p = sub.add_parser("excel-read")
     p.add_argument("file", help=".xlsx 或 .csv")
     p.add_argument("--sheet", help="工作表名或序号（缺省 0；csv 忽略）")
-    p.add_argument("--max-rows", type=int, default=None)
-    p.add_argument("--fmt", choices=["table", "json"], default="table")
+    p.add_argument("--max-rows", type=int, default=None, help="最多读取的数据行数，缺省读取全部")
+    p.add_argument("--fmt", choices=["table", "json"], default="table", help="结果格式，默认 table，可选 json")
     p.set_defaults(func=cmd_excel_read)
 
     p = sub.add_parser("excel-write")
-    p.add_argument("file")
+    p.add_argument("file", help="要写入的 Excel 文件路径")
     p.add_argument("--rows", required=True, help="JSON 文件路径或 - （stdin）；支持单表/多表结构")
     p.add_argument("--sheet", help="单表结构时的工作表名")
     p.add_argument("--no-format", action="store_true", help="关闭表头加粗/冻结/自适应列宽")
@@ -335,25 +342,25 @@ def main() -> None:
     p.set_defaults(func=cmd_excel_write)
 
     p = sub.add_parser("word-read")
-    p.add_argument("file")
-    p.add_argument("--max-para", type=int, default=None)
+    p.add_argument("file", help="要读取的 Word 文件路径")
+    p.add_argument("--max-para", type=int, default=None, help="最多读取的 Word 段落数")
     p.set_defaults(func=cmd_word_read)
 
     p = sub.add_parser("word-write")
-    p.add_argument("file")
+    p.add_argument("file", help="要写入的 Word 文件路径")
     p.add_argument("--text", required=True, help="文本文件路径或 - （stdin）")
-    p.add_argument("--title")
+    p.add_argument("--title", help="写在文档开头的标题")
     p.set_defaults(func=cmd_word_write)
 
     p = sub.add_parser("pdf-extract")
-    p.add_argument("file")
+    p.add_argument("file", help="待提取文本的 PDF 文件路径")
     p.add_argument("--pages", help="如 1-3,5")
-    p.add_argument("--out")
+    p.add_argument("--out", help="提取文本的输出路径，缺省写到标准输出")
     p.set_defaults(func=cmd_pdf_extract)
 
     p = sub.add_parser("pdf-merge")
-    p.add_argument("out")
-    p.add_argument("inputs", nargs="+")
+    p.add_argument("out", help="合并后 PDF 的保存路径")
+    p.add_argument("inputs", nargs="+", help="按合并顺序列出输入 PDF 路径")
     p.set_defaults(func=cmd_pdf_merge)
 
     ap.add_argument("--selftest", action="store_true",

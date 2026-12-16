@@ -448,13 +448,13 @@ def _default_rubric():
 
 def main():
     ap = argparse.ArgumentParser(description="去 AI 味判据校验器（machine 档 + 事实保真比对）")
-    ap.add_argument("--text")
-    ap.add_argument("--rubric", default=_default_rubric())
+    ap.add_argument("--text", help="待检查的文本文件路径")
+    ap.add_argument("--rubric", default=_default_rubric(), help="文风判据 YAML 文件路径")
     ap.add_argument("--gate", action="store_true", help="有 FAIL 即 exit 1")
-    ap.add_argument("--json", action="store_true")
-    ap.add_argument("--diff-fidelity", nargs=2, metavar=("BEFORE", "AFTER"))
-    ap.add_argument("--audit", action="store_true")
-    ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--json", action="store_true", help="以 JSON 输出检查结果")
+    ap.add_argument("--diff-fidelity", nargs=2, metavar=("BEFORE", "AFTER"), help="对照改写前后两个文本文件，检查事实保真")
+    ap.add_argument("--audit", action="store_true", help="检查判据定义与实现是否一致")
+    ap.add_argument("--selftest", action="store_true", help="运行内置文风与保真检查样例")
     args = ap.parse_args()
 
     if args.selftest:

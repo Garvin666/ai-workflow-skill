@@ -9,13 +9,14 @@ import unittest
 from pathlib import Path
 
 from tests import support
+from aiwf.validation import engine
+from aiwf.validation.context import state
 
 
 class TestCheckSkillHooks(unittest.TestCase):
     def test_missing_hooks_raise_type_error(self):
-        import checks_core
         from aiwf.application import check_skill as cs
-        checks_core.results.clear()
+        state.results.clear()
         with self.assertRaises(TypeError) as cm:
             cs.check_skill(support.ROOT)
         self.assertIn("缺少注入回调", str(cm.exception))
@@ -40,9 +41,8 @@ class TestLifecycle(unittest.TestCase):
         self.assertEqual(Path(ns_vis.skills_dir).resolve(), support.ROOT.resolve().parent)
 
     def test_emit_results_exit_code_and_format(self):
-        import checks_core
         from aiwf.application import lifecycle
-        checks_core.results.clear()
+        state.results.clear()
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             code = lifecycle.emit_results("=== hdr ===", summary=True, code=0)
@@ -51,8 +51,8 @@ class TestLifecycle(unittest.TestCase):
         self.assertIn("=== hdr ===", text)
         self.assertIn("通过 0/0", text)
 
-        checks_core.results.clear()
-        checks_core.fail("坏项", "原因")
+        state.results.clear()
+        engine.fail("坏项", "原因")
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             code = lifecycle.emit_results(None, summary=True, code=0)
@@ -60,12 +60,11 @@ class TestLifecycle(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("[FAIL] 坏项 — 原因", text)
         self.assertIn("FAIL=1", text)
-        checks_core.results.clear()
+        state.results.clear()
 
     def test_emit_results_env_error_without_results(self):
-        import checks_core
         from aiwf.application import lifecycle
-        checks_core.results.clear()
+        state.results.clear()
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             code = lifecycle.emit_results(None, summary=True, code=2)
@@ -73,14 +72,13 @@ class TestLifecycle(unittest.TestCase):
         self.assertIn("未执行", buf.getvalue())
 
     def test_gendocs_check_on_repo_is_clean(self):
-        import checks_core
         from aiwf.application import lifecycle
-        checks_core.results.clear()
+        state.results.clear()
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             rc = lifecycle.cmd_gendocs(support.ROOT, check_only=True)
-        res = list(checks_core.results)
-        checks_core.results.clear()
+        res = list(state.results)
+        state.results.clear()
         self.assertEqual(rc, 0, res)
         self.assertEqual(len(res), 2)
         self.assertTrue(all(r[0] == "OK" for r in res), res)
@@ -88,18 +86,17 @@ class TestLifecycle(unittest.TestCase):
 
 class TestCheckPlanEntry(unittest.TestCase):
     def test_check_plan_ok_and_bad(self):
-        import checks_core
         from aiwf.application import check_plan as cp
         with tempfile.TemporaryDirectory(prefix="aiwf_app_") as td:
             ws = support.make_workspace(Path(td))
             good = support.write_plan(ws, "ok_task")
             bad = support.write_plan(ws, "bad_task", meta={"任务层级": "L2"})
             for plan, want_fail in ((good, 0), (good.parent, 0), (bad, True)):
-                checks_core.results.clear()
+                state.results.clear()
                 with contextlib.redirect_stdout(io.StringIO()):
                     rc = cp.check_plan(plan, ws)
-                n_fail = sum(1 for r in checks_core.results if r[0] == "FAIL")
-                checks_core.results.clear()
+                n_fail = sum(1 for r in state.results if r[0] == "FAIL")
+                state.results.clear()
                 self.assertEqual(rc, 0, "check_plan 的返回值只是执行码；FAIL 由渲染出口折算")
                 if want_fail is True:
                     self.assertGreater(n_fail, 0)

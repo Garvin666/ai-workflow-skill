@@ -31,9 +31,9 @@ _HERE = _os.path.dirname(_os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
-from checks_core import results                      # noqa: E402
-from checks_judges import _check_checkpoint          # noqa: E402
-from checks_cmds import cmd_checkpoint, cmd_trace    # noqa: E402
+from aiwf.application.commands import cmd_checkpoint, cmd_trace
+from aiwf.validation.checkpoint import check_checkpoint
+from aiwf.validation.context import state
 
 BASE_PLAN = """meta:
   任务: "检查点自测"
@@ -63,10 +63,8 @@ def _load(root: Path) -> dict:
 
 
 def _judge(root: Path) -> list[tuple[str, str, str]]:
-    """跑一次判据，返回当次条目（先清空全局 results）。"""
-    results.clear()
-    _check_checkpoint(_load(root).get("steps") or [], root)
-    return list(results)
+    """直接读取本次检查的诊断。"""
+    return [d.as_tuple() for d in check_checkpoint(_load(root).get("steps") or [], root)]
 
 
 def _status(entries: list[tuple[str, str, str]], item_kw: str) -> str:
@@ -150,33 +148,28 @@ def main() -> int:
 
         s1 = copy.deepcopy(base_steps)
         s1[0]["检查点"].pop("可续跑", None)
-        results.clear()
-        _check_checkpoint(s1, box)
-        case("缺 可续跑 → FAIL", _status(list(results), "检查点结构"), "FAIL")
+        entries = [d.as_tuple() for d in check_checkpoint(s1, box)]
+        case("缺 可续跑 → FAIL", _status(entries, "检查点结构"), "FAIL")
 
         s2 = copy.deepcopy(base_steps)
         s2[0]["输入指纹"] = "41AD8920"
-        results.clear()
-        _check_checkpoint(s2, box)
-        case("指纹大写/短 → FAIL", _status(list(results), "检查点结构"), "FAIL")
+        entries = [d.as_tuple() for d in check_checkpoint(s2, box)]
+        case("指纹大写/短 → FAIL", _status(entries, "检查点结构"), "FAIL")
 
         s3 = copy.deepcopy(base_steps)
         s3[0].pop("检查点", None)
-        results.clear()
-        _check_checkpoint(s3, box)
-        case("只有指纹没检查点 → FAIL", _status(list(results), "检查点结构"), "FAIL")
+        entries = [d.as_tuple() for d in check_checkpoint(s3, box)]
+        case("只有指纹没检查点 → FAIL", _status(entries, "检查点结构"), "FAIL")
 
         s4 = copy.deepcopy(base_steps)
         s4[0]["检查点"]["产物"][0]["sha256"] = "0" * 64
-        results.clear()
-        _check_checkpoint(s4, box)
-        case("产物 sha256 伪造 → WARN", _status(list(results), "检查点时效"), "WARN")
+        entries = [d.as_tuple() for d in check_checkpoint(s4, box)]
+        case("产物 sha256 伪造 → WARN", _status(entries, "检查点时效"), "WARN")
 
         s5 = copy.deepcopy(base_steps)
         s5[0]["检查点"]["可续跑"] = "yes"
-        results.clear()
-        _check_checkpoint(s5, box)
-        case("可续跑非 bool → FAIL", _status(list(results), "检查点结构"), "FAIL")
+        entries = [d.as_tuple() for d in check_checkpoint(s5, box)]
+        case("可续跑非 bool → FAIL", _status(entries, "检查点结构"), "FAIL")
 
         # ---------- 7. --no-resume
         cmd_checkpoint(plan, "1", "含推送", True, box)
@@ -193,7 +186,7 @@ def main() -> int:
         case("无输入文件 → 不落盘", (before, after), (0, 0))
 
         # ---------- 9. trace 四字段与拒绝面
-        results.clear()
+        state.results.clear()
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
             rc3 = cmd_trace(plan, "1", "读输入", "", "完成", None, False, "", None, 3400, "ok", 1, 1200)

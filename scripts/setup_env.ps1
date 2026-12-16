@@ -18,12 +18,12 @@ $venvPython    = Join-Path $venvDir "Scripts\python.exe"
 #              ast-grep-cli (code scanning CLI), send2trash (cleanup_task recycle bin)
 #   office   = office_io / check_vector_export: openpyxl, python-docx, pypdf
 #   data     = data_query: duckdb
-#   graphics = diagram_export: playwright (browser binary is checked in step 4b, WARN only)
+#   graphics = methodcard_lib: ziamath; diagram_export: playwright (browser binary is checked in step 4b, WARN only)
 $depGroups = [ordered]@{
     "core"     = @("requests", "pyyaml", "ast-grep-cli", "send2trash")
     "office"   = @("openpyxl", "python-docx", "pypdf")
     "data"     = @("duckdb")
-    "graphics" = @("playwright")
+    "graphics" = @("playwright", "ziamath")
 }
 if ($Group -eq "all") {
     $deps = @()
@@ -41,7 +41,7 @@ $sitePkgs = Join-Path $venvDir "Lib\site-packages"
 # playwright = PNG export channel of scripts/diagram_export.py. The pip package alone is NOT
 # enough: the browser binary lives in %LOCALAPPDATA%\ms-playwright and is checked separately
 # (step 4b, WARN-only) because a missing browser must not fail env setup.
-$pkgDir = @{ "requests" = "requests"; "openpyxl" = "openpyxl"; "python-docx" = "docx"; "pypdf" = "pypdf"; "pyyaml" = "yaml"; "duckdb" = "duckdb"; "playwright" = "playwright"; "send2trash" = "send2trash" }
+$pkgDir = @{ "requests" = "requests"; "openpyxl" = "openpyxl"; "python-docx" = "docx"; "pypdf" = "pypdf"; "pyyaml" = "yaml"; "duckdb" = "duckdb"; "playwright" = "playwright"; "ziamath" = "ziamath"; "send2trash" = "send2trash" }
 # ast-grep-cli ships Scripts\ast-grep.exe only; a dist-info can survive a partial uninstall,
 # so the executable is the stronger marker.
 $cliDir = @{ "ast-grep-cli" = "Scripts\ast-grep.exe" }

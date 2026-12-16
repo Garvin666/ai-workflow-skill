@@ -1,4 +1,6 @@
 # 变更日志（ai-workflow 演进台账）
+> - **v5.0.2（2026-12-16）** 补全 CLI 帮助并提升 C3b 为阻断项，迁移计划命令、文件读写及口径校验，旧导入名保持兼容。新增外围文件和格式回归，修复引号步骤号匹配、复位部分写入、非法 SVG 图幅异常与 Excel 短读文件占用。graphics 组补入 ziamath。
+> - **v5.0.1（2026-12-16）** 入口按阶段分册并校验体量与可达性。冻结兼容转出，内部使用 aiwf 的判据与领域实现。新增外围脚本和入口回归测试。
 > - **v5.0.0（2026-12-15）五层架构收口：判据/编排/领域/状态分层闭合 ＋ 根级 tests/ ＋ 分发兼容与工具仓独立运行 ＋ 最小 venv 四组实测**：
 >   - **① 判据与常量/规则下沉**：新增 `aiwf.contracts.specs`（判据常量单一事实源，零外部依赖）、`aiwf.domain.{category_decl,plan_helpers}`、`aiwf.validation.{plan_rules,skill_rules,verdicts}`（计划级/技能自检/思考判定 D1–D22 校验，返回 `list[Diagnostic]`）；`validation/{checkpoint,content,loop}` 与 `checks_core/checks_judges/checks_parity/guard_constants` 去掉 `checks_core` 反向 import；包清单 `assets/contracts/aiwf-package.json` 19 → **30 模块**（双向一致）。
 >   - **② 编排进 application ＋ 薄入口**：新增 `aiwf.application.{check_plan,check_skill,lifecycle}`（计划校验／技能自检／参数树与结果输出）；`scripts/checks.py` 收薄为 sys.path 引导 → 子命令分派 → 结果裁决并保留全部兼容转出，对外 CLI 与输出不变；`iface_lint.py` 反射薄入口（跟踪一层 `build_parser`）；`visibility --skills-dir` 默认值修正为 `parents[4]`。

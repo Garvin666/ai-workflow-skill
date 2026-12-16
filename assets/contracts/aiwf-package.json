@@ -11,8 +11,11 @@
     "application/__init__.py",
     "application/check_plan.py",
     "application/check_skill.py",
+    "application/commands.py",
     "application/docgen.py",
     "application/lifecycle.py",
+    "application/parity.py",
+    "application/plan_io.py",
     "contracts/__init__.py",
     "contracts/diagnostics.py",
     "contracts/specs.py",
@@ -31,9 +34,9 @@
     "validation/engine.py",
     "validation/entry.py",
     "validation/loop.py",
-    "validation/plan_rules.py",
-    "validation/verdicts.py",
     "validation/package.py",
-    "validation/skill_rules.py"
+    "validation/plan_rules.py",
+    "validation/skill_rules.py",
+    "validation/verdicts.py"
   ]
 }
